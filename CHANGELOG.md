@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.90.5](https://github.com/waraseoni/vtech-next/compare/v1.90.4...v1.90.5) (2026-11-29)
+
+### Bug Fixes
+
+* **payments:** align enums and references ([5ca4b4a](https://github.com/waraseoni/vtech-next/commit/5ca4b4a31845b26026a89c9e7b4d15efcfc7011d))
+
 ## [1.90.4](https://github.com/waraseoni/vtech-next/compare/v1.90.3...v1.90.4) (2026-11-29)
 
 ### Bug Fixes
