@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase } from "@/lib/supabase";
 import { CanWrite } from "@/lib/viewOnly";
+import { logActivity } from "@/lib/activity";
+import { PAYMENT_MODES } from "@/lib/payment-enums";
 import {
   ChevronLeft,
   ChevronRight,
@@ -246,10 +248,23 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
         payment_mode: form.payment_mode,
         remarks: form.remarks.trim() || null,
       };
-      const { error } = form.id
-        ? await supabase.from("client_payments").update(payload).eq("id", form.id)
-        : await supabase.from("client_payments").insert(payload);
+      const { data: saved, error } = form.id
+        ? await supabase
+            .from("client_payments")
+            .update(payload)
+            .eq("id", form.id)
+            .select("id")
+            .single()
+        : await supabase.from("client_payments").insert(payload).select("id").single();
       if (error) throw error;
+
+      // STEP B: global payments page se bhi audit (pehle yahan koi log nahi tha).
+      void logActivity(
+        form.id ? "Updated Payment" : "Added Payment",
+        "Clients",
+        saved?.id ?? form.id ?? undefined,
+        `Client #${cid} | ₹${amt} (${form.payment_mode}) | ${form.remarks.trim() || "no remarks"}`
+      );
       toast.success(form.id ? "Updated" : "Saved");
       closeModal();
       await loadData();
@@ -797,11 +812,11 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     onChange={(e) => setForm((p) => ({ ...p, payment_mode: e.target.value }))}
                     className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60"
                   >
-                    <option value="Cash">Cash</option>
-                    <option value="Online">Online</option>
-                    <option value="Card">Card</option>
-                    <option value="UPI">UPI</option>
-                    <option value="Bank">Bank</option>
+                    {PAYMENT_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {mode}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

@@ -67,6 +67,7 @@ import {
   dtLocalToIST,
 } from "@/lib/dateUtils";
 import { logActivities } from "@/lib/activity";
+import { PAYMENT_MODES, PAYMENT_TYPES } from "@/lib/payment-enums";
 import { firmVars } from "@/lib/whatsapp";
 import { compressImage } from "@/lib/imageCompression";
 import { openCamera } from "@/lib/nativeCamera";
@@ -2282,15 +2283,7 @@ export default function ViewClientProfile() {
                   onChange={(e) => setEditForm({ ...editForm, payment_mode: e.target.value })}
                   className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
                 >
-                  {[
-                    "Cash",
-                    "PhonePe/GPay",
-                    "UPI",
-                    "NEFT",
-                    "Cheque",
-                    "Bank Transfer",
-                    "Credit Card",
-                  ].map((m) => (
+                  {PAYMENT_MODES.map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>
@@ -2305,7 +2298,7 @@ export default function ViewClientProfile() {
                     onChange={(e) => setEditForm({ ...editForm, payment_type: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
                   >
-                    {["Full", "Partial", "Advance", "On Account"].map((m) => (
+                    {PAYMENT_TYPES.map((m) => (
                       <option key={m}>{m}</option>
                     ))}
                   </select>

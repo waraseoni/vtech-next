@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "@/lib/toast";
+import { logActivity } from "@/lib/activity";
+import { PAYMENT_MODES } from "@/lib/payment-enums";
 import { useClientActionSeed } from "../ClientActionSeed";
 
 function todayIST(): string {
@@ -156,13 +158,32 @@ export default function CollectEMIPage({ params }: { params: Promise<{ id: strin
         payment_date: `${paymentDate}T00:00:00+05:30`,
         payment_mode: paymentMode,
         remarks: remarks.trim() || null,
-        payment_type: selectedLoan ? "Loan EMI" : "Cash",
+        // STEP B: "Loan EMI"/"Cash" payment_type me DB enum me nahi hain.
+        // Loan repayments loan_id se pehle se track hote hain; yahan sirf
+        // valid Full/Partial (ya generic credit ke liye On Account) likho.
+        payment_type: selectedLoan
+          ? amt >= selectedLoan.emi_amount
+            ? "Full"
+            : "Partial"
+          : "On Account",
       };
       if (selectedLoan) {
         paymentData.loan_id = selectedLoan.id;
       }
-      const { error } = await supabase.from("client_payments").insert([paymentData]);
+      const { data: inserted, error } = await supabase
+        .from("client_payments")
+        .insert([paymentData])
+        .select("id")
+        .single();
       if (error) throw error;
+      void logActivity(
+        selectedLoan ? "Added Loan EMI Payment" : "Added Client Payment",
+        "Clients",
+        inserted?.id ?? clientId,
+        `Client #${clientId} | ₹${amt.toFixed(2)} (${paymentMode}) | ${
+          selectedLoan ? `LN-${String(selectedLoan.id).padStart(5, "0")}` : "On account"
+        }`
+      );
       toast.success("EMI jama ho gayi! ✅");
       // PERF: awaited refetch (8 queries) duplicate tha — view page RSC seed
       // lata hai. Cache sync drop + turant nav.
@@ -371,10 +392,9 @@ export default function CollectEMIPage({ params }: { params: Promise<{ id: strin
                     onChange={(e) => setPaymentMode(e.target.value)}
                     className={`${inputCls} cursor-pointer`}
                   >
-                    <option>Cash</option>
-                    <option>PhonePe/GPay</option>
-                    <option>Online</option>
-                    <option>Cheque</option>
+                    {PAYMENT_MODES.map((mode) => (
+                      <option key={mode}>{mode}</option>
+                    ))}
                   </select>
                 </div>
               </div>

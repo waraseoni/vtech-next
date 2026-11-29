@@ -31,7 +31,7 @@
 Poora fayde/nuksan comparison aur meri recommendation [`PAYMENT_ALLOCATION_FINDINGS.md` section 11](./PAYMENT_ALLOCATION_FINDINGS.md#11-implement-vs-no-implement-comparison--owner-recommendation) me save hai. Owner ne wahi sequencing accept kiya:
 
 1. **A (abhi):** pending nav/menu/perf + docs commit.
-2. **B (alag chhota change):** dropdown filter hataana, enum verify/align, loan badge, add-payment loan option, payment-create audit log — bina schema change.
+2. **B (alag chhota change — implementation complete, gates pending):** dropdown filter hataana, enum verify/align, add-payment loan option, payment-create audit log, AI prompt sync — bina schema change. Detail: [`PAYMENT_ALLOCATION_FINDINGS.md` section 12](./PAYMENT_ALLOCATION_FINDINGS.md#12-step-b-execution-log-29-nov-2026-owner-approved). Loan badge client view me pehle se tha, verify kiya gaya.
 3. **C (dedicated release):** ye poora Phase 1 plan — migration, RPC/API, UI, admin reconcile, Paid settle flow, AI sync, QA matrix.
 4. **D (future):** loan allocations + canonical FK + mixed split.
 

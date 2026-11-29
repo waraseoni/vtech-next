@@ -26,6 +26,7 @@ export type ClientBalanceSeed = {
 export type ClientPaymentSeed = ClientBalanceSeed & {
   jobs: PaymentJobOption[];
   directSales: PaymentSaleOption[];
+  loans: ActiveLoanOption[];
 };
 
 export type ActionLoanRow = {
@@ -180,25 +181,39 @@ export async function fetchClientPaymentSeed(
   supabase: SupabaseClient,
   clientId: number
 ): Promise<ClientPaymentSeed> {
-  const [head, { data: jobsData }, { data: salesData }] = await Promise.all([
-    fetchBalanceParts(supabase, clientId),
-    supabase
-      .from("transaction_list")
-      .select("id, job_id, code, item, amount, status")
-      .eq("client_name", String(clientId))
-      .not("status", "in", "(4,5)")
-      .order("date_created", { ascending: false }),
-    supabase
-      .from("direct_sales")
-      .select("id, sale_code, total_amount")
-      .eq("client_id", clientId)
-      .order("date_created", { ascending: false }),
-  ]);
+  const [head, { data: jobsData }, { data: salesData }, { data: loansData }, { data: paysData }] =
+    await Promise.all([
+      fetchBalanceParts(supabase, clientId),
+      supabase
+        .from("transaction_list")
+        .select("id, job_id, code, item, amount, status")
+        .eq("client_name", String(clientId))
+        .order("date_created", { ascending: false }),
+      supabase
+        .from("direct_sales")
+        .select("id, sale_code, total_amount")
+        .eq("client_id", clientId)
+        .order("date_created", { ascending: false }),
+      supabase
+        .from("client_loans")
+        .select("id, principal_amount, total_payable, emi_amount, loan_date, remarks, status")
+        .eq("client_id", clientId)
+        .eq("status", 1)
+        .order("loan_date", { ascending: false }),
+      supabase
+        .from("client_payments")
+        .select("loan_id, amount, discount")
+        .eq("client_id", clientId),
+    ]);
 
   return {
     ...head,
     jobs: (jobsData || []) as PaymentJobOption[],
     directSales: (salesData || []) as PaymentSaleOption[],
+    loans: buildActiveLoans(
+      (loansData || []) as ActionLoanRow[],
+      (paysData || []) as { loan_id: number | null; amount: number; discount: number | null }[]
+    ),
   };
 }
 

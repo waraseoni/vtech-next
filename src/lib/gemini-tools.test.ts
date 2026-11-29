@@ -148,3 +148,19 @@ describe("AI backup/restore awareness", () => {
     expect(prompt).toContain("mechanic_id+effective_from");
   });
 });
+
+// STEP B — payment enum/reference contract (AGENTS.md golden rule: prompt drift mat karo).
+describe("AI payment enum/reference awareness", () => {
+  it("prompt valid DB enum values aur reference columns batata hai", () => {
+    const prompt = buildSystemPrompt("staff");
+
+    expect(prompt).toContain("Cash, UPI, NEFT, Cheque, Bank Transfer, PhonePe/GPay");
+    expect(prompt).toContain("Full, Partial, Advance, On Account");
+    expect(prompt).toContain("job_id");
+    expect(prompt).toContain("bill_no = sale_code");
+    expect(prompt).toContain("loan_id");
+    expect(prompt).toContain("On account");
+    expect(prompt).not.toContain("Bank Transfer, Card.");
+    expect(prompt).toContain('"Loan EMI" valid DB values nahi hain');
+  });
+});

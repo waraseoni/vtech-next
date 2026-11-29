@@ -20,6 +20,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "@/lib/toast";
+import { logActivity } from "@/lib/activity";
+import { PAYMENT_MODES } from "@/lib/payment-enums";
+import { JOB_STATUS } from "@/lib/status-colors";
+import { buildActiveLoans, type ActiveLoanOption } from "../../clientActionQueries";
 import { useClientActionSeed } from "../ClientActionSeed";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -84,6 +88,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   const [balance, setBalance] = useState<number | null>(paySeed ? paySeed.balance : null);
   const [jobs, setJobs] = useState<JobOption[]>(paySeed?.jobs ?? []);
   const [directSales, setDirectSales] = useState<SaleOption[]>(paySeed?.directSales ?? []);
+  const [loans, setLoans] = useState<ActiveLoanOption[]>(paySeed?.loans ?? []);
 
   // BUG FIX 1: default date = todayIST(), not toISOString().split('T')[0]
   const [amount, setAmount] = useState("");
@@ -91,9 +96,10 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   const [discount, setDiscount] = useState("0");
   const [paymentMode, setPaymentMode] = useState("Cash");
   const [remarks, setRemarks] = useState("");
-  const [referenceType, setReferenceType] = useState<"none" | "job" | "sale">("none");
+  const [referenceType, setReferenceType] = useState<"none" | "job" | "sale" | "loan">("none");
   const [selectedJobId, setSelectedJobId] = useState("");
   const [billNo, setBillNo] = useState("");
+  const [selectedLoanId, setSelectedLoanId] = useState("");
 
   // ── FETCH ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -117,7 +123,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
           // BUG FIX 12: calculate live balance to show context
           // Canonical PHP formula: sirf Delivered (status=5) jobs billed hote hain;
           // service payments (loan_id null/0) + active loans ka hisaab lagta hai.
-          const [{ data: txns }, { data: sales }, { data: pays }, { data: loans }] =
+          const [{ data: txns }, { data: sales }, { data: pays }, { data: loansData }] =
             await Promise.all([
               supabase
                 .from("transaction_list")
@@ -131,11 +137,14 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                 .eq("client_id", clientId),
               supabase
                 .from("client_loans")
-                .select("id, total_payable")
+                .select(
+                  "id, principal_amount, total_payable, emi_amount, loan_date, remarks, status"
+                )
                 .eq("client_id", clientId)
-                .eq("status", 1),
+                .eq("status", 1)
+                .order("loan_date", { ascending: false }),
             ]);
-          const activeLoanIds = new Set((loans || []).map((l) => l.id));
+          const activeLoanIds = new Set((loansData || []).map((l) => l.id));
           let loanRepaid = 0;
           const repairBilled = (txns || []).reduce((s, j) => s + (j.amount || 0), 0);
           const directBilled = (sales || []).reduce((s, d) => s + (d.total_amount || 0), 0);
@@ -145,20 +154,26 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
             if (!p.loan_id) totalPaid += credit;
             else if (activeLoanIds.has(p.loan_id)) loanRepaid += credit;
           });
-          const loanGiven = (loans || []).reduce((s, l) => s + (l.total_payable || 0), 0);
+          const loanGiven = (loansData || []).reduce((s, l) => s + (l.total_payable || 0), 0);
           setBalance(
             cd.opening_balance + repairBilled + directBilled - totalPaid + loanGiven - loanRepaid
+          );
+          setLoans(
+            buildActiveLoans(
+              (loansData || []) as Parameters<typeof buildActiveLoans>[0],
+              (pays || []) as Parameters<typeof buildActiveLoans>[1]
+            )
           );
         }
 
         // BUG FIX 5: table = transaction_list (not "jobs")
         // BUG FIX 6: item_name→item, final_bill→amount, created_at→date_created, client_id→client_name(text)
         // BUG FIX 7: status is numeric — Cancelled=4, Delivered=5 (not string values)
+        // STEP B: delivered/cancelled jobs bhi dikhaayein — payment link ke liye sab zaroori hain.
         const { data: jobsData } = await supabase
           .from("transaction_list")
           .select("id, job_id, code, item, amount, status")
           .eq("client_name", String(clientId))
-          .not("status", "in", "(4,5)")
           .order("date_created", { ascending: false });
         setJobs(jobsData || []);
 
@@ -184,35 +199,78 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   // ── SUBMIT ─────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || parseFloat(amount) <= 0) {
+    const amt = parseFloat(amount);
+    if (!amount || amt <= 0) {
       toast.error("Valid amount enter karo!");
       return;
     }
+    if (referenceType === "job" && !selectedJobId) {
+      toast.error("Job select karo!");
+      return;
+    }
+    if (referenceType === "sale" && !billNo) {
+      toast.error("Sale select karo!");
+      return;
+    }
+    if (referenceType === "loan" && !selectedLoanId) {
+      toast.error("Loan select karo!");
+      return;
+    }
+    if (referenceType === "loan" && selectedLoanId) {
+      const loan = loans.find((l) => String(l.id) === selectedLoanId);
+      if (loan && amt > loan.balance) {
+        toast.error(`Loan balance se zyada nahi! Max: ${inr(loan.balance)}`);
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       const paymentData: Record<string, unknown> = {
         client_id: clientId,
-        amount: parseFloat(amount),
+        amount: amt,
         // BUG FIX 2: save with +05:30 offset so Supabase stores correct UTC
         // Plain "YYYY-MM-DD" → Supabase treats as UTC midnight → reads back as prev day in IST
         payment_date: `${paymentDate}T00:00:00+05:30`,
         discount: parseFloat(discount) || 0,
-        // net_amount is GENERATED ALWAYS AS (amount - discount) in DB — never insert it
+        // net_amount is GENERATED ALWAYS AS (amount + discount) in DB — never insert it
         payment_mode: paymentMode,
         remarks: remarks.trim() || null,
       };
 
-      // BUG FIX 9: job_id in client_payments is TEXT (e.g. "JOB-001")
+      let referenceLabel = "No reference (On account)";
+
+      // BUG FIX 9: job_id in client_payments is TEXT (e.g. "28201")
       // Do NOT parseInt — find the string job_id from the selected job record
       if (referenceType === "job" && selectedJobId) {
         const job = jobs.find((j) => String(j.id) === selectedJobId);
         paymentData.job_id = job?.job_id ?? null;
+        referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
       } else if (referenceType === "sale" && billNo) {
         paymentData.bill_no = billNo;
+        referenceLabel = `Sale ${billNo}`;
+      } else if (referenceType === "loan" && selectedLoanId) {
+        const loan = loans.find((l) => String(l.id) === selectedLoanId);
+        paymentData.loan_id = Number(selectedLoanId);
+        // STEP B: payment_type enum me "Loan EMI" nahi hai — valid Full/Partial likho.
+        paymentData.payment_type = loan && amt < loan.emi_amount ? "Partial" : "Full";
+        referenceLabel = `Loan LN-${String(selectedLoanId).padStart(5, "0")}`;
       }
 
-      const { error } = await supabase.from("client_payments").insert([paymentData]);
+      const { data: inserted, error } = await supabase
+        .from("client_payments")
+        .insert([paymentData])
+        .select("id")
+        .single();
       if (error) throw error;
+
+      // STEP B: payment create par bhi audit — job view pehle se log karta tha.
+      void logActivity(
+        "Added Client Payment",
+        "Clients",
+        inserted?.id ?? clientId,
+        `Client #${clientId} | ₹${netAmount.toFixed(2)} (${paymentMode}) | ${referenceLabel}`
+      );
 
       toast.success("Payment save ho gayi! ✅");
       // BUG FIX 11: don't push + refresh (causes warning on unmounted component)
@@ -389,7 +447,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                 Payment Mode <span className="text-red-400 ml-0.5">*</span>
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {["Cash", "PhonePe/GPay", "Bank Transfer", "Credit Card"].map((mode) => (
+                {PAYMENT_MODES.map((mode) => (
                   <button
                     key={mode}
                     type="button"
@@ -413,7 +471,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                 Reference (Optional)
               </label>
               <div className="flex gap-2 flex-wrap mb-3">
-                {(["none", "job", "sale"] as const).map((t) => (
+                {(["none", "job", "sale", "loan"] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -421,6 +479,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                       setReferenceType(t);
                       setSelectedJobId("");
                       setBillNo("");
+                      setSelectedLoanId("");
                     }}
                     className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black border transition-all ${
                       referenceType === t
@@ -441,6 +500,12 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                         Link to Sale
                       </>
                     )}
+                    {t === "loan" && (
+                      <>
+                        <Wallet size={11} />
+                        Link to Loan
+                      </>
+                    )}
                   </button>
                 ))}
               </div>
@@ -452,12 +517,13 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                   className={inputCls}
                 >
                   <option value="">— Select a job —</option>
-                  {jobs.length === 0 && <option disabled>No active jobs found</option>}
-                  {/* BUG FIX 14: show job_id + code + item for clear identification */}
+                  {jobs.length === 0 && <option disabled>No jobs found</option>}
+                  {/* STEP B: saari jobs (Delivered/Cancelled sahit) + status label */}
                   {jobs.map((job) => (
                     <option key={job.id} value={String(job.id)}>
                       {job.job_id || `#${job.id}`}
-                      {job.code ? ` [${job.code}]` : ""} — {job.item} — {inr(job.amount || 0)}
+                      {job.code ? ` [${job.code}]` : ""} — {job.item} — {inr(job.amount || 0)} ·{" "}
+                      {JOB_STATUS[job.status]?.label ?? "Unknown"}
                     </option>
                   ))}
                 </select>
@@ -474,6 +540,22 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                   {directSales.map((sale) => (
                     <option key={sale.id} value={sale.sale_code}>
                       {sale.sale_code} — {inr(sale.total_amount)}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {referenceType === "loan" && (
+                <select
+                  value={selectedLoanId}
+                  onChange={(e) => setSelectedLoanId(e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">— Select an active loan —</option>
+                  {loans.length === 0 && <option disabled>No active loans found</option>}
+                  {loans.map((loan) => (
+                    <option key={loan.id} value={String(loan.id)}>
+                      LN-{String(loan.id).padStart(5, "0")} — {inr(loan.balance)} due
                     </option>
                   ))}
                 </select>

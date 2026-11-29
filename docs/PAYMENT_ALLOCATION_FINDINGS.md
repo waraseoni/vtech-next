@@ -70,18 +70,25 @@ payment_mode_type = Cash | UPI | NEFT | Cheque | Bank Transfer | PhonePe/GPay
 payment_type_type = Full | Partial | Advance | On Account
 ```
 
-### 2.3 Enum inconsistencies (verify + fix candidate)
+### 2.3 Enum inconsistencies — VERIFIED (test DB) + Step B me fix
 
-Ye do mismatches code me mil hain — live DB me enum same hai to write fail ho sakta hai:
+29 Nov 2026 ko **sirf test DB** (`.env.local.test`, ref `gzopjezdrnarplfcijyv`) ke PostgREST OpenAPI schema se enum values read kiye gaye — **live DB par koi query/change nahi hua**:
 
-| Jagah                                                              | Code likh raha hai                   | Enum me? |
-| ------------------------------------------------------------------ | ------------------------------------ | -------- |
-| `src/app/clients/[id]/collect-emi/page.tsx:159`                    | `payment_type: "Loan EMI"`           | ❌ nahi  |
-| `src/app/clients/[id]/add-payment/page.tsx:392`                    | `payment_mode: "Credit Card"` option | ❌ nahi  |
-| `src/app/payments/components/PaymentsPageInner.tsx` edit mode list | `Credit Card` option                 | ❌ nahi  |
-| `src/app/clients/[id]/view/page.tsx:2285-2295` edit mode list      | `Credit Card` option                 | ❌ nahi  |
+```text
+payment_mode_type = Cash | UPI | NEFT | Cheque | Bank Transfer | PhonePe/GPay
+payment_type_type = Full | Partial | Advance | On Account
+```
 
-Migration me `Loan EMI` ya `Credit Card` add karne ka koi record nahi mila. Implementation se pehle live enum verify karna zaroori hai.
+Migration wala schema hi live/test dono me tha. Code me ye invalid values mile the (sab write fail kar sakte the):
+
+| Jagah                                               | Pehle likha tha                       | Enum me? | Step B fix                                 |
+| --------------------------------------------------- | ------------------------------------- | -------- | ------------------------------------------ |
+| `src/app/clients/[id]/collect-emi/page.tsx`         | `payment_type: "Loan EMI"` / `"Cash"` | ❌       | `Full` / `Partial` / `On Account`          |
+| `src/app/clients/[id]/add-payment/page.tsx`         | `payment_mode: "Credit Card"` option  | ❌       | `PAYMENT_MODES` constant se 6 valid values |
+| `src/app/payments/components/PaymentsPageInner.tsx` | `Online`, `Card`, `Bank` options      | ❌       | `PAYMENT_MODES` constant se 6 valid values |
+| `src/app/clients/[id]/view/page.tsx` edit modal     | `Credit Card` option                  | ❌       | `PAYMENT_MODES` constant se 6 valid values |
+
+Single source of truth: `src/lib/payment-enums.ts`. AI prompt aur contract test bhi isi ke mutabik update hue.
 
 ### 2.4 RLS
 
@@ -396,7 +403,7 @@ Owner ne 29 Nov 2026 ko meri sequencing recommendation accept ki: **pahle pendin
 
 ### 11.7 Safety rules (har payment step ke liye)
 
-- Test DB sirf `.env.local` wala — **prod never touch**.
+- **`.env.local` = live DB — uspar koi read/write/change nahi.** Testing sirf `.env.local.test` (test DB) par.
 - Migration additive + insert-only backfill; koi payment delete/overwrite nahi.
 - `net_amount` generated column payload/RPC me kabhi nahi bhejna.
 - Feature flag se UI rollout control.
@@ -414,4 +421,24 @@ Owner ne 29 Nov 2026 ko meri sequencing recommendation accept ki: **pahle pendin
 
 ---
 
-_Ye document analysis + recommendation hai. Implementation steps alag plan document me hain._
+## 12. Step B execution log (29 Nov 2026, owner-approved)
+
+Owner ne Step B shuru karne ki ijazat di. **Koi migration/schema/RLS change nahi; live DB par koi query/change nahi.**
+
+| #   | Fix                                                                                                                    | Status               |
+| --- | ---------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| 1   | Add-payment + server seed se `.not("status","in","(4,5)")` hataaya — ab saari jobs dikhti hain (status label ke saath) | ✅                   |
+| 2   | `src/lib/payment-enums.ts` banaya — 6 valid payment modes + 4 valid payment types                                      | ✅                   |
+| 3   | Add-payment / global payments / client view edit / collect-emi mode options enum ke mutabik                            | ✅                   |
+| 4   | Collect-emi `payment_type` ab `Full` / `Partial` / `On Account` (pehle invalid `"Loan EMI"` / `"Cash"`)                | ✅                   |
+| 5   | Add-payment me **Loan** reference option (existing `loan_id`, active loans with remaining)                             | ✅                   |
+| 6   | Client view me loan badge pehle se tha (`LN-xxxxx`) — verify kiya, duplicate change nahi kiya                          | ✅ (already present) |
+| 7   | Payment create par `activity_logs` — add-payment, collect-emi aur global payments me fire-and-forget `logActivity`     | ✅                   |
+| 8   | `gemini-tools.ts` prompt + contract test ko valid enum/reference facts se sync                                         | ✅                   |
+| 9   | Gates: `verify:data`, typecheck, ESLint, Prettier, focused AI test, money tests, build, `git diff --check`             | ✅ green             |
+
+**DB access note:** enum verification ke liye sirf test DB (`.env.local.test`, ref `gzop...`) ka PostgREST OpenAPI schema pada gaya. Live DB (`.env.local`) par ek read-only connection attempt DNS fail ho gaya tha — koi query/insert/update/delete nahi hua.
+
+---
+
+_Ye document analysis + recommendation + Step B execution record hai. Full Phase 1 implementation steps alag plan document me hain._
