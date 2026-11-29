@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.90.4](https://github.com/waraseoni/vtech-next/compare/v1.90.3...v1.90.4) (2026-11-29)
+
+### Bug Fixes
+
+* **ui:** solid menus and faster nav; document payment plan ([c3e1344](https://github.com/waraseoni/vtech-next/commit/c3e134478ffffe4829db828f57795b1f0035b467))
+
 ## [1.90.3](https://github.com/waraseoni/vtech-next/compare/v1.90.2...v1.90.3) (2026-11-28)
 
 ### Performance Improvements
