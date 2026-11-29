@@ -16,7 +16,7 @@ export function FaqSection({ faq, content }: { faq: FaqContent; content: PublicS
     <section
       id="faq"
       aria-labelledby="faq-heading"
-      className="border-y border-white/[0.05] bg-app/60 py-14 sm:py-20"
+      className="border-y border-white/[0.05] bg-app py-14 sm:py-20"
     >
       {jsonLd && (
         <script

@@ -1441,31 +1441,56 @@ export default function RootClient({
     return () => window.removeEventListener("pageshow", h);
   }, [router]);
 
-  // ── PERF (lightning A3): hover par FULL route prefetch ─────────────────────
+  // ── PERF (lightning A3): hover/touch par FULL route prefetch ───────────────
   // Next <Link> ka default prefetch sirf loading-boundary tak hota hai (dynamic
   // server routes par data payload NAHI) — hover par router.prefetch(href)
   // poora RSC payload la deta hai, click = instant. Per-href Set dedupe taaki
   // mouse sweep par baar-bar na chale. Sirf internal paths (href "/").
+  //
+  // Touch devices par `mouseover` nahi hota — isliye `pointerdown` (tap) par bhi
+  // prefetch shuru karte hain. Click pointerup ke baad aata hai, to network ko
+  // ~50-100ms ka head start mil jata hai (mobile me sabse zyada farak).
   useEffect(() => {
     const done = new Set<string>();
     const timers = new Map<string, number>();
-    const h = (e: MouseEvent) => {
-      const el = (e.target as HTMLElement | null)?.closest?.("a[href]");
-      if (!el) return;
-      const href = el.getAttribute("href") || "";
+
+    const prefetch = (href: string, delayMs: number) => {
       if (!href.startsWith("/") || href.startsWith("//") || done.has(href)) return;
       done.add(href);
+      if (delayMs <= 0) {
+        router.prefetch(href);
+        return;
+      }
       // 120ms delay: accidental sweep (sidebar ke 20 links par mouse le jaana)
       // par mass-fetch na ho — ruk kar hover hi prefetch kare.
       const t = window.setTimeout(() => {
         timers.delete(href);
         router.prefetch(href);
-      }, 120);
+      }, delayMs);
       timers.set(href, t);
     };
-    document.addEventListener("mouseover", h);
+
+    const hrefOf = (target: EventTarget | null) => {
+      const el = (target as HTMLElement | null)?.closest?.("a[href]");
+      return el?.getAttribute("href") || "";
+    };
+
+    const onHover = (e: MouseEvent) => prefetch(hrefOf(e.target), 120);
+    const onPointerDown = (e: PointerEvent) => {
+      // Mouse ka hover path pehle hi cover karta hai; sirf touch/pen.
+      if (e.pointerType === "mouse") return;
+      prefetch(hrefOf(e.target), 0);
+    };
+    // Keyboard navigation (Tab → Enter) — focus par warm karo.
+    const onFocusIn = (e: FocusEvent) => prefetch(hrefOf(e.target), 0);
+
+    document.addEventListener("mouseover", onHover);
+    document.addEventListener("pointerdown", onPointerDown, { passive: true });
+    document.addEventListener("focusin", onFocusIn);
     return () => {
-      document.removeEventListener("mouseover", h);
+      document.removeEventListener("mouseover", onHover);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("focusin", onFocusIn);
       timers.forEach((t) => window.clearTimeout(t));
     };
   }, [router]);

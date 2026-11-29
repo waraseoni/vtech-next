@@ -1,4 +1,7 @@
-import { loadStaffSeed } from "@/lib/server-seed";
+import { Banknote } from "lucide-react";
+import PageLoader from "@/components/PageLoader";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { ServerSeedProvider } from "@/app/components/ServerSeed";
 import { startOfMonthIST, todayIST } from "@/lib/dateUtils";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -53,11 +56,21 @@ async function fetchAdvanceSeed(supabase: SupabaseClient): Promise<AdvanceSeed> 
   return { from, to, mechanics, rows };
 }
 
+// NAV PERF (audit, 29 Nov 2026): auth gate bahar, seed Suspense ke andar.
 export default async function AdvanceLayout({ children }: { children: React.ReactNode }) {
-  const seed = await loadStaffSeed("Advance ledger", fetchAdvanceSeed);
+  const seedPromise = fetchStaffSeedData("Advance ledger", fetchAdvanceSeed);
+  await requireStaffSeedAuth();
+
   return (
-    <ServerSeedProvider seedKey="advance" data={seed}>
-      {children}
-    </ServerSeedProvider>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<PageLoader icon={Banknote} label="Loading advance ledger..." tone="emerald" />}
+    >
+      {(seed) => (
+        <ServerSeedProvider seedKey="advance" data={seed}>
+          {children}
+        </ServerSeedProvider>
+      )}
+    </SeedStream>
   );
 }

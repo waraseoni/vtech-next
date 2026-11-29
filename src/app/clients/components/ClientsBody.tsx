@@ -726,7 +726,7 @@ export default function ClientsBody({
                       </span>
                     </div>
                     {client.repair_done > 0 && (
-                      <div className="flex justify-between items-center bg-app/70 rounded-xl px-4 py-2 border border-app">
+                      <div className="flex justify-between items-center bg-app rounded-xl px-4 py-2 border border-app">
                         <span className="text-[10px] font-bold text-muted-2 uppercase tracking-wider">
                           Done pending
                         </span>

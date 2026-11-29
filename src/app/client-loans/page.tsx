@@ -312,7 +312,7 @@ export default function ClientLoansPage() {
           </div>
         )}
 
-        <div className="px-5 py-2 border-b border-app-2 bg-app/50 grid grid-cols-4 gap-4 text-[10px] font-black uppercase tracking-widest text-muted-2">
+        <div className="px-5 py-2 border-b border-app-2 bg-app grid grid-cols-4 gap-4 text-[10px] font-black uppercase tracking-widest text-muted-2">
           <div>
             Total Principal: <span className="text-app-2 font-bold">{inr(totals.principal)}</span>
           </div>

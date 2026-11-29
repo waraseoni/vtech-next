@@ -286,7 +286,7 @@ export default function AboutPage() {
       )}
 
       {hasWhy && (
-        <section className="py-12 sm:py-16 bg-app/60 border-y border-white/[0.05]">
+        <section className="py-12 sm:py-16 bg-app border-y border-white/[0.05]">
           <div className="mx-auto max-w-7xl px-4">
             <h2 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-center mb-8 sm:mb-12">
               Why <HighlightText text="Clients" />
@@ -342,7 +342,7 @@ export default function AboutPage() {
       )}
 
       {hasTestimonials && (
-        <section className="py-12 sm:py-16 bg-app/60 border-y border-white/[0.05]">
+        <section className="py-12 sm:py-16 bg-app border-y border-white/[0.05]">
           <div className="mx-auto max-w-7xl px-4">
             <h2 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-center mb-8 sm:mb-12">
               What Our <HighlightText text="Clients Say" />

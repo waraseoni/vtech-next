@@ -798,7 +798,7 @@ export default function BoxLabelsPage() {
 
                   {/* COLLAPSIBLE / DROPDOWN ITEMS SECTION */}
                   {isOpen && (
-                    <div className="border-t border-app bg-app/60 p-4 space-y-3">
+                    <div className="border-t border-app bg-app p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-[11px] font-bold text-muted flex items-center gap-1.5 uppercase tracking-wider">
                           <Package size={13} className="text-blue-400" />

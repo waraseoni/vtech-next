@@ -531,7 +531,7 @@ export default function ServiceCenterSettingsPage() {
                 </tr>
               ) : (
                 filtered.map((r) => (
-                  <tr key={r.id} className="border-b border-app/60 hover:bg-app/40">
+                  <tr key={r.id} className="border-b border-app/60 hover:bg-app">
                     <td className="px-5 py-3 font-semibold text-app">
                       <span className="flex items-center gap-2">
                         {tab === "brands" ? (

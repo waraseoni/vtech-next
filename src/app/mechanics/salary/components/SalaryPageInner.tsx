@@ -1393,7 +1393,7 @@ export default function SalaryPageInner({
 
                     {/* Expandable Breakdown Drawer */}
                     {isExpanded && (
-                      <div className="bg-app/60 p-3 rounded-xl border border-app space-y-1.5 text-xs animate-in fade-in duration-200">
+                      <div className="bg-app p-3 rounded-xl border border-app space-y-1.5 text-xs animate-in fade-in duration-200">
                         <div className="flex justify-between items-center text-muted">
                           <span>Previous Balance:</span>
                           <span

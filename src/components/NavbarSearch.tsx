@@ -102,6 +102,10 @@ export function NavbarSearch() {
                     <button
                       onClick={() => handleSelect(r.href)}
                       onPointerEnter={() => prefetch(r.href)}
+                      onPointerDown={(e) => {
+                        // Touch/pen par hover nahi hota — tap par turant warm karo.
+                        if (e.pointerType !== "mouse") prefetch(r.href);
+                      }}
                       onFocus={() => prefetch(r.href)}
                       className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-white/[0.04] transition-colors text-left"
                     >

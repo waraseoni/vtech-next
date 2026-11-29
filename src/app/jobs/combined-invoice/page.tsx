@@ -496,7 +496,7 @@ export default function CombinedInvoicePage() {
 
             {/* Summary footer (sticky) */}
             {selectedIds.size > 0 && (
-              <div className="sticky bottom-4 bg-app/90 backdrop-blur-xl border border-violet-500/40 rounded-2xl p-4 flex items-center gap-4 shadow-2xl shadow-violet-900/30">
+              <div className="sticky bottom-4 bg-app backdrop-blur-xl border border-violet-500/40 rounded-2xl p-4 flex items-center gap-4 shadow-2xl shadow-violet-900/30">
                 <div className="flex-1">
                   <div className="flex items-center gap-3 flex-wrap">
                     {[...selectedIds].map((id) => {

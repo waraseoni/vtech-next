@@ -821,7 +821,7 @@ export default function MechanicsBody({
                       return (
                         <div
                           key={r.id ?? `${r.effective_from}-${i}`}
-                          className="flex items-center justify-between gap-2 text-xs bg-app/60 border border-app rounded-lg px-2.5 py-1.5"
+                          className="flex items-center justify-between gap-2 text-xs bg-app border border-app rounded-lg px-2.5 py-1.5"
                         >
                           <span className="text-muted-2">
                             {formatIST(r.effective_from, {

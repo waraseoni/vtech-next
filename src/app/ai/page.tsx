@@ -582,7 +582,7 @@ export default function AIChatPage() {
                 </h1>
               )}
               <div className="flex items-center mt-0.5 gap-1.5 sm:gap-2 flex-nowrap min-w-0">
-                <div className="flex items-center gap-1 pl-1.5 sm:pl-2 pr-1 sm:pr-1.5 py-0.5 rounded-md bg-app/80 border border-app shadow-inner min-w-0">
+                <div className="flex items-center gap-1 pl-1.5 sm:pl-2 pr-1 sm:pr-1.5 py-0.5 rounded-md bg-app border border-app shadow-inner min-w-0">
                   <Cpu
                     size={10}
                     className="text-purple-500 dark:text-purple-400 shrink-0 hidden sm:block"
@@ -695,7 +695,7 @@ export default function AIChatPage() {
                             ? Wallet
                             : AlertTriangle;
                   return (
-                    <div key={gi} className="rounded-xl bg-app/80 border border-app p-3">
+                    <div key={gi} className="rounded-xl bg-app border border-app p-3">
                       <div className="flex items-center gap-2 mb-2">
                         <Icon size={14} className={isWarn ? "text-amber-400" : "text-sky-400"} />
                         <span className="text-xs font-bold text-app-2">{group.title}</span>
@@ -850,7 +850,7 @@ export default function AIChatPage() {
                     setInput(q.q);
                     textareaRef.current?.focus();
                   }}
-                  className="group flex items-center gap-2 px-4 py-2.5 rounded-xl bg-app/80 border border-app hover:border-purple-500/50 transition-all shadow-sm hover:shadow-[0_0_15px_rgba(168,85,247,0.15)]"
+                  className="group flex items-center gap-2 px-4 py-2.5 rounded-xl bg-app border border-app hover:border-purple-500/50 transition-all shadow-sm hover:shadow-[0_0_15px_rgba(168,85,247,0.15)]"
                 >
                   <span className="text-purple-400 group-hover:text-purple-300">{q.icon}</span>
                   <span className="text-xs font-bold text-app-2 group-hover:text-app-2">

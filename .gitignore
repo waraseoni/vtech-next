@@ -21,6 +21,7 @@ dist/
 # 3. Secret Environment Variables (CRITICAL - kabhi push mat karna!)
 .env
 .env.local
+.env.local.test
 .env.local.vtech
 .env.*.local
 .env.production

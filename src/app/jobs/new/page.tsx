@@ -1700,7 +1700,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
                 </div>
 
                 {/* Preview + advanced override — 4 fields ke baad. */}
-                <div className="mt-3 rounded-lg border border-app bg-app/60 px-2.5 py-1.5">
+                <div className="mt-3 rounded-lg border border-app bg-app px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
                       Final label (bill · WhatsApp · reports)

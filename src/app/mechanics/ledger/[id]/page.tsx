@@ -538,7 +538,7 @@ export default function MechanicLedger() {
                         row.jobs.map((j) => (
                           <div
                             key={j.id}
-                            className="flex items-center justify-between gap-4 text-[11px] bg-app/50 rounded-lg px-2 py-1 border border-white/[0.03]"
+                            className="flex items-center justify-between gap-4 text-[11px] bg-app rounded-lg px-2 py-1 border border-white/[0.03]"
                           >
                             <div className="flex items-center gap-2 truncate">
                               <Link

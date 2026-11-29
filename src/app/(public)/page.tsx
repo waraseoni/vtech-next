@@ -186,7 +186,7 @@ function BrandedHome({ content }: { content: PublicSiteContent }) {
       )}
 
       {/* CONTACT STRIP */}
-      <section className="py-12 sm:py-16 bg-app/60 border-y border-white/[0.05]">
+      <section className="py-12 sm:py-16 bg-app border-y border-white/[0.05]">
         <div className="mx-auto max-w-7xl px-4">
           <div className="text-center max-w-2xl mx-auto mb-8">
             <p className="text-[11px] font-black uppercase tracking-widest text-cyan-400 mb-2">
@@ -402,7 +402,7 @@ export default function PublicHome() {
 
       {/* ═══ FEATURED SERVICES ═══════════════════════════════════════════ */}
       {home.featured.length > 0 && (
-        <section className="py-14 sm:py-20 bg-app/60 border-y border-white/[0.05]">
+        <section className="py-14 sm:py-20 bg-app border-y border-white/[0.05]">
           <div className="mx-auto max-w-7xl px-4">
             <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
               <p className="text-[11px] font-black uppercase tracking-widest text-cyan-400 mb-2">
@@ -477,7 +477,7 @@ export default function PublicHome() {
 
       {/* ═══ TESTIMONIALS ════════════════════════════════════════════════ */}
       {home.testimonials.length > 0 && (
-        <section className="py-14 sm:py-20 bg-app/60 border-y border-white/[0.05]">
+        <section className="py-14 sm:py-20 bg-app border-y border-white/[0.05]">
           <div className="mx-auto max-w-7xl px-4">
             <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-12">
               <p className="text-[11px] font-black uppercase tracking-widest text-cyan-400 mb-2">

@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { Receipt } from "lucide-react";
+import PageLoader from "@/components/PageLoader";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { ServerSeedProvider } from "@/app/components/ServerSeed";
 
 export const dynamic = "force-dynamic";
@@ -120,13 +123,21 @@ export default async function ViewSaleLayout({
 }) {
   const { id } = await params;
   const saleId = Number(id);
-  const seed = Number.isFinite(saleId)
-    ? await loadStaffSeed("Direct sale invoice", (supabase) => fetchInvoiceSeed(supabase, saleId))
-    : null;
+  const seedPromise = Number.isFinite(saleId)
+    ? fetchStaffSeedData("Direct sale invoice", (supabase) => fetchInvoiceSeed(supabase, saleId))
+    : Promise.resolve(null);
+  await requireStaffSeedAuth();
 
   return (
-    <ServerSeedProvider seedKey="direct-sale-view" data={seed}>
-      {children}
-    </ServerSeedProvider>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<PageLoader icon={Receipt} label="Loading sale invoice..." tone="emerald" />}
+    >
+      {(seed) => (
+        <ServerSeedProvider seedKey="direct-sale-view" data={seed}>
+          {children}
+        </ServerSeedProvider>
+      )}
+    </SeedStream>
   );
 }

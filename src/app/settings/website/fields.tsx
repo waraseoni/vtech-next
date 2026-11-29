@@ -107,7 +107,7 @@ export function Toggle({
   hint?: string;
 }) {
   return (
-    <label className="flex items-start gap-3 rounded-xl border border-app bg-app/40 p-3">
+    <label className="flex items-start gap-3 rounded-xl border border-app bg-app p-3">
       <input
         type="checkbox"
         checked={checked}
@@ -180,7 +180,7 @@ export function ListCard({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-app bg-app/40 p-3">
+    <div className="rounded-xl border border-app bg-app p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[10px] font-black uppercase tracking-wider text-muted-2">
           #{index + 1}

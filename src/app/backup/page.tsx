@@ -2122,7 +2122,7 @@ export default function BackupPage() {
                     return (
                       <div
                         key={table}
-                        className={`grid grid-cols-[1fr_80px_80px_70px] gap-0 px-3 py-2 items-center ${rowBg} hover:bg-white/2 transition-colors`}
+                        className={`grid grid-cols-[1fr_80px_80px_70px] gap-0 px-3 py-2 items-center ${rowBg} hover:bg-white/5 transition-colors`}
                       >
                         <span className="text-[11px] font-mono text-muted">{table}</span>
                         <span className="text-[11px] font-bold text-right text-blue-400">

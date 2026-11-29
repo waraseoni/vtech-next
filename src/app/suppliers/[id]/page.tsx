@@ -1161,7 +1161,7 @@ export default function SupplierDetailPage() {
 
                             {isExpanded && (
                               <tr>
-                                <td colSpan={9} className="px-4 py-4 bg-app/50">
+                                <td colSpan={9} className="px-4 py-4 bg-app">
                                   {po.notes && (
                                     <div className="mb-3 px-3 py-2 bg-panel border border-app rounded-xl text-xs text-muted">
                                       <span className="font-bold text-muted">Notes:</span>{" "}
@@ -1270,7 +1270,7 @@ export default function SupplierDetailPage() {
                         </button>
 
                         {isExpanded && (
-                          <div className="px-4 pb-4 bg-app/40">
+                          <div className="px-4 pb-4 bg-app">
                             {po.notes && (
                               <div className="mb-3 px-3 py-2 bg-panel border border-app rounded-xl text-xs text-muted">
                                 <span className="font-bold text-muted">Notes:</span> {po.notes}

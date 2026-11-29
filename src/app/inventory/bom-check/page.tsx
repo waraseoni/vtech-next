@@ -862,7 +862,7 @@ export default function BomCheckPage() {
                         return (
                           <tr
                             key={l.key}
-                            className="border-t border-app-2 dark:border-app-2 hover:bg-slate-50 dark:hover:bg-app/40"
+                            className="border-t border-app-2 dark:border-app-2 hover:bg-slate-50 dark:hover:bg-app"
                           >
                             <td className="px-4 py-3 align-top">
                               <div className="text-app dark:text-white font-semibold">

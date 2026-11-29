@@ -62,7 +62,7 @@ export async function ServicePageView({ serviceId }: { serviceId: ServiceId }) {
       </section>
 
       {ev && (
-        <section className="py-10 sm:py-14 bg-app/60 border-y border-white/[0.05]">
+        <section className="py-10 sm:py-14 bg-app border-y border-white/[0.05]">
           <div className="mx-auto max-w-7xl px-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
               <div>
@@ -132,7 +132,7 @@ export async function ServicePageView({ serviceId }: { serviceId: ServiceId }) {
         </div>
       </section>
 
-      <section className="py-10 sm:py-14 bg-app/60 border-y border-white/[0.05]">
+      <section className="py-10 sm:py-14 bg-app border-y border-white/[0.05]">
         <div className="mx-auto max-w-7xl px-4">
           <h2 className="font-display text-xl sm:text-2xl font-black mb-5 sm:mb-7">
             {service.headings.why}

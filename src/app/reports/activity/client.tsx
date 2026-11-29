@@ -316,7 +316,7 @@ export default function ActivityLogPage({ initial }: { initial?: ActivitySeed | 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-app/50 border-b border-app">
+              <tr className="bg-app border-b border-app">
                 <th className="px-6 py-4 text-[10px] font-black uppercase text-muted tracking-widest">
                   Time & User
                 </th>
@@ -441,7 +441,7 @@ export default function ActivityLogPage({ initial }: { initial?: ActivitySeed | 
         </div>
 
         {/* Footer info */}
-        <div className="px-6 py-4 bg-app/30 border-t border-app flex items-center justify-between">
+        <div className="px-6 py-4 bg-app border-t border-app flex items-center justify-between">
           <p className="text-[10px] text-muted-2 font-bold uppercase tracking-widest">
             Showing last 100 system events
           </p>

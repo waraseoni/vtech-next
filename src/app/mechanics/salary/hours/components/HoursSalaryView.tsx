@@ -346,7 +346,7 @@ export default function HoursSalaryView({ data }: { data: HoursSalaryData }) {
                         </td>
                       </tr>
                       {open && (
-                        <tr className="border-b border-app/50 bg-app/30">
+                        <tr className="border-b border-app/50 bg-app">
                           <td colSpan={10} className="px-3 py-2.5">
                             <div className="flex items-center justify-between mb-1.5">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
@@ -454,7 +454,7 @@ export default function HoursSalaryView({ data }: { data: HoursSalaryData }) {
 
         {/* Footer totals */}
         {data.staff.length > 0 && (
-          <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 px-3 py-2.5 border-t border-app bg-app/40 text-xs">
+          <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 px-3 py-2.5 border-t border-app bg-app text-xs">
             <span className="text-muted">
               Total worked: <b className="text-white">{fmtMins(totals.totalWorkedMin) || "—"}</b>
             </span>

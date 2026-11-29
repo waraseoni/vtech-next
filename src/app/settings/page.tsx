@@ -1684,7 +1684,7 @@ export default function SettingsPage() {
                     className={`rounded-xl border p-4 space-y-3 ${
                       provider.isActive
                         ? "border-emerald-500/40 bg-emerald-500/5"
-                        : "border-app bg-app/40"
+                        : "border-app bg-app"
                     }`}
                   >
                     <div className="flex items-center gap-2 flex-wrap">

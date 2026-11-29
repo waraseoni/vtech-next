@@ -216,8 +216,8 @@ export function PublicShell({
         <header
           className={`fixed inset-x-0 top-0 z-50 border-b transition-all duration-300 ${
             scrolled || menuOpen
-              ? "bg-app/90 backdrop-blur-xl border-white/[0.06]"
-              : "bg-app/40 backdrop-blur-md border-transparent"
+              ? "bg-app backdrop-blur-xl border-white/[0.06]"
+              : "bg-transparent backdrop-blur-md border-transparent"
           }`}
         >
           <div className="mx-auto max-w-7xl px-4 h-14 flex items-center justify-between gap-3">
@@ -361,7 +361,7 @@ export function PublicShell({
 
         {/* ─── MOBILE MENU (full-screen sheet) ────────────────────────────── */}
         {menuOpen && (
-          <div className="md:hidden fixed inset-0 top-14 z-40 bg-app/98 backdrop-blur-xl overflow-y-auto anim-fade">
+          <div className="md:hidden fixed inset-0 top-14 z-40 bg-app backdrop-blur-xl overflow-y-auto anim-fade">
             <nav className="px-4 pt-3 pb-8 flex flex-col gap-1">
               <Link
                 href="/"
@@ -691,7 +691,7 @@ export function PublicShell({
         {/* ─── MOBILE STICKY ACTIONS ─────────────────────────────────────── */}
         <nav
           aria-label="Quick contact actions"
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-white/10 bg-app/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-white/10 bg-app pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
         >
           <a
             href={contact.phoneHref}

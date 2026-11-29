@@ -394,7 +394,7 @@ export default function ActivityLogsPage({ initial }: { initial?: ActivityLogsSe
           ) : (
             <>
               {loading && hasLoaded && (
-                <div className="flex items-center gap-2 text-[11px] font-bold text-blue-400 px-5 py-2.5 bg-app/50 border-b border-app">
+                <div className="flex items-center gap-2 text-[11px] font-bold text-blue-400 px-5 py-2.5 bg-app border-b border-app">
                   <Loader2 size={12} className="animate-spin" /> Searching...
                 </div>
               )}
@@ -402,7 +402,7 @@ export default function ActivityLogsPage({ initial }: { initial?: ActivityLogsSe
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm border-collapse">
                   <thead>
-                    <tr className="bg-app/50 border-b border-app">
+                    <tr className="bg-app border-b border-app">
                       <th className="text-left px-5 py-4 text-[10px] font-black uppercase tracking-widest text-muted-2">
                         Time
                       </th>
@@ -598,7 +598,7 @@ export default function ActivityLogsPage({ initial }: { initial?: ActivityLogsSe
 
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-4 border-t border-app bg-app/30">
+                <div className="flex items-center justify-between flex-wrap gap-3 px-5 py-4 border-t border-app bg-app">
                   <span className="text-[11px] text-muted font-bold">
                     Page {page + 1} of {totalPages}
                   </span>
