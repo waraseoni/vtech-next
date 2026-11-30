@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.91.1](https://github.com/waraseoni/vtech-next/compare/v1.91.0...v1.91.1) (2026-11-30)
+
+### Bug Fixes
+
+* **payments:** polish allocation UX, permissions and modals ([16be666](https://github.com/waraseoni/vtech-next/commit/16be666b2a04bb84d1d84a44101ff6bbc7655946))
+
 ## [1.91.0](https://github.com/waraseoni/vtech-next/compare/v1.90.5...v1.91.0) (2026-11-30)
 
 ### Features
