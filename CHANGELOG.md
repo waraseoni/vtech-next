@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.91.0](https://github.com/waraseoni/vtech-next/compare/v1.90.5...v1.91.0) (2026-11-30)
+
+### Features
+
+* **payments:** add bill allocation system ([cfe4094](https://github.com/waraseoni/vtech-next/commit/cfe40947a6686e3cd16cd10fee7ee0fc2a76729c))
+
 ## [1.90.5](https://github.com/waraseoni/vtech-next/compare/v1.90.4...v1.90.5) (2026-11-29)
 
 ### Bug Fixes
