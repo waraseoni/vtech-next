@@ -51,5 +51,7 @@ export default async function ClientDetailSeedProvider({
   children: ReactNode;
 }) {
   const enriched = seed ? await enrichWithAllocations(seed) : null;
-  return <ClientDetailSeedClientProvider seed={enriched}>{children}</ClientDetailSeedClientProvider>;
+  return (
+    <ClientDetailSeedClientProvider seed={enriched}>{children}</ClientDetailSeedClientProvider>
+  );
 }

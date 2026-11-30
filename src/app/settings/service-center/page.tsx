@@ -626,8 +626,8 @@ export default function ServiceCenterSettingsPage() {
       {/* ── Add / edit modal ───────────────────────────────────────────────── */}
       {showModal && editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md bg-panel border border-app rounded-2xl shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-app">
               <h3 className="font-bold text-app">
                 {editing.id
                   ? "Master edit karo"
@@ -640,7 +640,7 @@ export default function ServiceCenterSettingsPage() {
                 <X size={17} />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4">
+            <form onSubmit={handleSave} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {(editing.kind === "brands" ||
                 editing.kind === "models" ||
                 editing.kind === "serviceTypes") && (

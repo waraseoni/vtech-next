@@ -809,8 +809,8 @@ function CommissionContent() {
       {/* UPDATE MODAL */}
       {showUpdateModal && selectedMech && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-5 border-b border-app flex items-center justify-between bg-gradient-to-r from-blue-600/10 to-transparent">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div className="flex shrink-0 items-center justify-between border-b border-app p-5 bg-gradient-to-r from-blue-600/10 to-transparent">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-600/20">
                   <Edit3 size={18} />
@@ -830,7 +830,10 @@ function CommissionContent() {
               </button>
             </div>
 
-            <form onSubmit={handleUpdateRate} className="p-5 space-y-4">
+            <form
+              onSubmit={handleUpdateRate}
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5"
+            >
               {rateErr && (
                 <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs flex items-center gap-2">
                   <AlertCircle size={14} /> {rateErr}

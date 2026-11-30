@@ -1509,8 +1509,8 @@ export default function SupplierDetailPage() {
       {/* Add Payment Modal */}
       {showPayModal && (
         <div className="fixed inset-0 z-[200] bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-panel-2 border border-app rounded-2xl overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-app flex items-center justify-between">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel-2 shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-app px-5 py-4">
               <div className="flex items-center gap-2">
                 <Wallet size={16} className="text-emerald-400" />
                 <h3 className="text-sm font-black text-app-2">Add Payment</h3>
@@ -1523,7 +1523,7 @@ export default function SupplierDetailPage() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {payErr && (
                 <div className="px-3 py-2 bg-red-500/10 border border-red-500/20 text-red-400 text-xs rounded-lg">
                   {payErr}
@@ -1683,6 +1683,8 @@ export default function SupplierDetailPage() {
               {payAmount && parseFloat(payAmount) > 0 && (
                 <PaymentSummary amount={parseFloat(payAmount) || 0} baseDue={outstanding} />
               )}
+            </div>
+            <div className="shrink-0 border-t border-app p-5">
               <button
                 onClick={confirmPay}
                 disabled={savingPay}

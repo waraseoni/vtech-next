@@ -614,8 +614,8 @@ export default function MechanicsBody({
             if (e.target === e.currentTarget) setShowModal(false);
           }}
         >
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-lg shadow-2xl">
-            <div className="flex items-center justify-between p-5 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <h3 className="font-bold text-white flex items-center gap-2">
                 {editing ? (
                   <>
@@ -634,7 +634,7 @@ export default function MechanicsBody({
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4">
+            <form onSubmit={handleSave} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {formErr && (
                 <div className="flex items-center gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs">
                   <AlertCircle size={14} /> {formErr}

@@ -523,8 +523,8 @@ export default function UsersPage() {
             if (e.target === e.currentTarget) setResetUser(null);
           }}
         >
-          <div className="bg-panel border border-app rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-app">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 bg-amber-500/15 rounded-lg flex items-center justify-center">
                   <KeyRound size={15} className="text-amber-400" />
@@ -541,7 +541,7 @@ export default function UsersPage() {
                 <X size={16} />
               </button>
             </div>
-            <div className="p-5 space-y-3">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
               <div className="bg-app rounded-xl px-4 py-3 flex items-center gap-3 border border-app">
                 {avatar(resetUser.full_name, resetUser.role, resetUser.avatar_url)}
                 <div>
@@ -602,30 +602,30 @@ export default function UsersPage() {
                   </p>
                 )}
               </div>
-              <div className="flex gap-3 pt-1">
-                <button
-                  onClick={() => setResetUser(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-app text-muted hover:bg-white/5 font-bold text-sm transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleResetPassword}
-                  disabled={resetting}
-                  className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
-                >
-                  {resetting ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      Resetting...
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound size={14} /> Reset
-                    </>
-                  )}
-                </button>
-              </div>
+            </div>
+            <div className="flex shrink-0 gap-3 border-t border-app p-5">
+              <button
+                onClick={() => setResetUser(null)}
+                className="flex-1 py-2.5 rounded-xl border border-app text-muted hover:bg-white/5 font-bold text-sm transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleResetPassword}
+                disabled={resetting}
+                className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-sm disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
+              >
+                {resetting ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    Resetting...
+                  </>
+                ) : (
+                  <>
+                    <KeyRound size={14} /> Reset
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

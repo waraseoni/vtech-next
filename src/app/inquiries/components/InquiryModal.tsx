@@ -169,14 +169,14 @@ export default function InquiryModal({ inquiryId, onClose, onUpdate }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-panel border border-app rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── Top accent bar by status ── */}
-        <div className={`h-1 w-full ${isRead ? "bg-emerald-500" : "bg-blue-500"}`} />
+        <div className={`h-1 w-full shrink-0 ${isRead ? "bg-emerald-500" : "bg-blue-500"}`} />
 
         {/* ── Header ── */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-app bg-panel-2">
+        <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-app bg-panel-2">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 bg-blue-500/10 border border-blue-500/20 rounded-xl flex items-center justify-center">
               <MessageSquare size={14} className="text-blue-400" />
@@ -217,7 +217,7 @@ export default function InquiryModal({ inquiryId, onClose, onUpdate }: Props) {
         </div>
 
         {/* ── Body ── */}
-        <div className="p-5 space-y-3">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
           {/* Name */}
           <div className="flex items-center gap-3 bg-panel-2 border border-app rounded-xl px-4 py-3">
             <div className="w-8 h-8 bg-purple-500/10 border border-purple-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
@@ -373,7 +373,7 @@ export default function InquiryModal({ inquiryId, onClose, onUpdate }: Props) {
         </div>
 
         {/* ── Footer ── */}
-        <div className="flex items-center justify-between px-5 py-4 border-t border-app bg-panel-2">
+        <div className="flex shrink-0 items-center justify-between border-t border-app px-5 py-4 bg-panel-2">
           <button
             onClick={onClose}
             className="px-4 py-2 bg-panel hover:bg-white/5 border border-app text-muted hover:text-white rounded-xl text-xs font-extrabold transition-all"

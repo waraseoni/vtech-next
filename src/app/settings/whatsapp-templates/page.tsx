@@ -226,10 +226,10 @@ export default function WhatsAppTemplatesPage() {
           onClick={() => setHistoryDetail(null)}
         >
           <div
-            className="bg-panel border border-app rounded-2xl w-full max-w-2xl shadow-2xl"
+            className="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between p-5 border-b border-app">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <h3 className="font-bold text-white flex items-center gap-2">
                 <History size={16} className="text-blue-400" /> Change Detail
               </h3>
@@ -240,7 +240,7 @@ export default function WhatsAppTemplatesPage() {
                 <X size={16} />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               <div className="grid grid-cols-2 gap-4 text-xs">
                 <div>
                   <span className="text-muted font-bold">Template:</span>{" "}

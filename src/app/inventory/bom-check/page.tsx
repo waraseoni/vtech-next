@@ -1031,8 +1031,8 @@ export default function BomCheckPage() {
       {/* ── Template save/edit modal (Phase 3) ── */}
       {tmplModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm bg-white dark:bg-panel-2 border border-app-2 dark:border-app rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app-2 bg-white p-5 dark:border-app dark:bg-panel-2">
+            <div className="flex shrink-0 items-center justify-between">
               <h3 className="text-sm font-black text-app dark:text-white tracking-tight">
                 {tmplModal.mode === "edit" ? "Edit Template" : "Save as Template"}
               </h3>
@@ -1044,23 +1044,25 @@ export default function BomCheckPage() {
                 <X size={16} />
               </button>
             </div>
-            <input
-              value={tmplName}
-              onChange={(e) => setTmplName(e.target.value)}
-              placeholder="Template naam (e.g. Motor Driver BOM)"
-              className="w-full bg-white dark:bg-app border border-app-2 dark:border-app rounded-xl px-3 py-2.5 text-sm text-app dark:text-white placeholder:text-muted dark:placeholder:text-muted-2 focus:outline-none focus:border-cyan-500/60"
-            />
-            <textarea
-              value={tmplDesc}
-              onChange={(e) => setTmplDesc(e.target.value)}
-              rows={2}
-              placeholder="Note (optional)"
-              className="w-full bg-white dark:bg-app border border-app-2 dark:border-app rounded-xl px-3 py-2.5 text-sm text-app dark:text-white placeholder:text-muted dark:placeholder:text-muted-2 focus:outline-none focus:border-cyan-500/60 resize-y"
-            />
-            {tmplMsg && (
-              <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{tmplMsg}</p>
-            )}
-            <div className="flex items-center justify-end gap-2">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+              <input
+                value={tmplName}
+                onChange={(e) => setTmplName(e.target.value)}
+                placeholder="Template naam (e.g. Motor Driver BOM)"
+                className="w-full bg-white dark:bg-app border border-app-2 dark:border-app rounded-xl px-3 py-2.5 text-sm text-app dark:text-white placeholder:text-muted dark:placeholder:text-muted-2 focus:outline-none focus:border-cyan-500/60"
+              />
+              <textarea
+                value={tmplDesc}
+                onChange={(e) => setTmplDesc(e.target.value)}
+                rows={2}
+                placeholder="Note (optional)"
+                className="w-full bg-white dark:bg-app border border-app-2 dark:border-app rounded-xl px-3 py-2.5 text-sm text-app dark:text-white placeholder:text-muted dark:placeholder:text-muted-2 focus:outline-none focus:border-cyan-500/60 resize-y"
+              />
+              {tmplMsg && (
+                <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{tmplMsg}</p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-app pt-3">
               <button
                 onClick={() => setTmplModal(null)}
                 disabled={tmplBusy}

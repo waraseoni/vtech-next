@@ -625,7 +625,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
             <div>
               <label className={labelCls}>
                 <Receipt size={13} className="text-amber-400" />
-                Reference (Optional)
+                Reference (legacy link, optional)
               </label>
               <div className="flex gap-2 flex-wrap mb-3">
                 {(["none", "job", "sale", "loan"] as const).map((t) => (
@@ -732,6 +732,13 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                     </option>
                   ))}
                 </select>
+              )}
+
+              {allocationUiEnabled && referenceType === "none" && (
+                <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                  On account payment — koi legacy job/sale link nahi. Neeche bills choose karke is
+                  payment ko adjust kar sakte hain (multiple bills allowed).
+                </p>
               )}
             </div>
 

@@ -66,15 +66,15 @@ export default function UserEditModal({ user, onClose, onSaved }: UserEditModalP
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[70] p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6">
-        <div className="flex justify-between items-center mb-6">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white p-6">
+        <div className="flex shrink-0 justify-between items-center mb-6">
           <h2 className="text-xl font-black uppercase">Edit User</h2>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-lg">
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           <div>
             <label className="text-xs font-bold uppercase block mb-1">Email</label>
             <input

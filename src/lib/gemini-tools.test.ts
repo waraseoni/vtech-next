@@ -246,9 +246,7 @@ describe("AI payment allocation / payment_state awareness", () => {
     expect(recent?.description).toContain("payment_state");
     expect(recent?.description).toContain("source_id=transaction_list.id");
     expect(recent?.description).toContain("not a searchable identifier");
-    expect(recent?.parameters.properties.status.description).toContain(
-      "MANUAL workflow status"
-    );
+    expect(recent?.parameters.properties.status.description).toContain("MANUAL workflow status");
     expect(detail?.description).toContain("payment_state");
     expect(detail?.description).toContain("canonical id");
     expect(detail?.parameters.properties.job_id.description).toContain("payment_state");

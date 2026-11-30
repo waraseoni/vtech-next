@@ -198,10 +198,7 @@ async function loadPaymentAllocationBills(
         .from("transaction_list")
         .select("id, job_id, code, item, amount, status")
         .eq("client_name", String(clientId)),
-      supabase
-        .from("direct_sales")
-        .select("id, sale_code, total_amount")
-        .eq("client_id", clientId),
+      supabase.from("direct_sales").select("id, sale_code, total_amount").eq("client_id", clientId),
       supabase
         .from("client_payments")
         .select(
@@ -252,10 +249,7 @@ export async function fetchClientPaymentSeed(
       .eq("client_id", clientId)
       .eq("status", 1)
       .order("loan_date", { ascending: false }),
-    supabase
-      .from("client_payments")
-      .select("loan_id, amount, discount")
-      .eq("client_id", clientId),
+    supabase.from("client_payments").select("loan_id, amount, discount").eq("client_id", clientId),
     loadPaymentAllocationBills(supabase, clientId),
   ]);
 

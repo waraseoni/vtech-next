@@ -25,14 +25,14 @@ export default function AllocationChips({
         return (
           <span
             key={`${a.sourceType}:${a.sourceId}:${i}`}
-            className="rounded-md border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-blue-200"
+            className="rounded-md border border-blue-300 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200"
           >
             {label} · {money(a.amount)}
           </span>
         );
       })}
       {unallocated != null && unallocated > 0.004 && (
-        <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+        <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           On account · {money(unallocated)}
         </span>
       )}

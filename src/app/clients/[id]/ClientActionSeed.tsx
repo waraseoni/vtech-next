@@ -56,9 +56,7 @@ export function ClientDetailSeedClientProvider({
   children: ReactNode;
 }) {
   return (
-    <ClientDetailSeedContext.Provider value={seed}>
-      {children}
-    </ClientDetailSeedContext.Provider>
+    <ClientDetailSeedContext.Provider value={seed}>{children}</ClientDetailSeedContext.Provider>
   );
 }
 

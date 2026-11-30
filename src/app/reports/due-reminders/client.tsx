@@ -688,8 +688,8 @@ function DueRemindersContent({ initial }: { initial?: DueRemindersSeed | null })
       {/* ── SET DUE DATE MODAL ── */}
       {dueModal && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border p-6 shadow-2xl bg-panel border-app">
-            <div className="flex items-center justify-between mb-5">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border bg-panel p-6 shadow-2xl border-app">
+            <div className="flex shrink-0 items-center justify-between mb-5">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Calendar size={16} className="text-red-400" /> Set Due Date —{" "}
                 <span className="text-muted font-semibold">{dueModal.client.name}</span>
@@ -701,7 +701,7 @@ function DueRemindersContent({ initial }: { initial?: DueRemindersSeed | null })
                 <X size={18} />
               </button>
             </div>
-            <div className="space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
                   Promised Payment Date
@@ -725,22 +725,22 @@ function DueRemindersContent({ initial }: { initial?: DueRemindersSeed | null })
                   className="w-full px-3 py-2.5 rounded-xl border text-sm bg-app border-app text-white focus:outline-none focus:border-red-500 transition-colors resize-none"
                 />
               </div>
-              <div className="flex gap-3 pt-1">
-                <button
-                  onClick={() => saveDueDate(false)}
-                  disabled={savingDue}
-                  className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-700 text-white transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {savingDue ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{" "}
-                  Save Due Date
-                </button>
-                <button
-                  onClick={() => setDueModal(null)}
-                  className="flex-1 py-2.5 rounded-xl font-bold text-sm border border-app-2 text-app-2 hover:bg-white/5 transition-all"
-                >
-                  Cancel
-                </button>
-              </div>
+            </div>
+            <div className="flex shrink-0 gap-3 border-t border-app pt-3">
+              <button
+                onClick={() => saveDueDate(false)}
+                disabled={savingDue}
+                className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-700 text-white transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {savingDue ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{" "}
+                Save Due Date
+              </button>
+              <button
+                onClick={() => setDueModal(null)}
+                className="flex-1 py-2.5 rounded-xl font-bold text-sm border border-app-2 text-app-2 hover:bg-white/5 transition-all"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>

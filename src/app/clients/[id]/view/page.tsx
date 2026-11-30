@@ -82,10 +82,7 @@ import AllocationChips from "@/app/components/AllocationChips";
 import PaymentStateBadge from "@/app/components/PaymentStateBadge";
 import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
 import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
-import {
-  validatePaymentAllocations,
-  type PaymentAllocationDraft,
-} from "@/lib/payment-allocation";
+import { validatePaymentAllocations, type PaymentAllocationDraft } from "@/lib/payment-allocation";
 import { reconcilePaymentAllocations } from "@/lib/payment-allocation-client";
 
 // ─────────────────────────────────────────────────────────────
@@ -464,10 +461,10 @@ export default function ViewClientProfile() {
   const directSales = useMemo(() => snap?.directSales ?? [], [snap]);
   // STEP C: seed (server) first — browser refetch me fields na ho to bhi UI same rahe.
   const allocationBills = allocationUiEnabled
-    ? seedSnap?.allocationBills ?? snap?.allocationBills ?? []
+    ? (seedSnap?.allocationBills ?? snap?.allocationBills ?? [])
     : [];
   const canEditAllocations = allocationUiEnabled
-    ? seedSnap?.canEditAllocations ?? snap?.canEditAllocations ?? false
+    ? (seedSnap?.canEditAllocations ?? snap?.canEditAllocations ?? false)
     : false;
   const allocationReads = useMemo(() => {
     const map = new Map<number, Payment>();
@@ -550,12 +547,7 @@ export default function ViewClientProfile() {
       snap.payments.map((p) => {
         // Client refetch allocation seed nahi deta — purana seed breakdown preserve karo.
         const seeded = seedSnap?.payments.find((sp) => sp.id === p.id);
-        if (
-          p.allocations ||
-          p.allocationUnallocated != null ||
-          !seeded ||
-          p.loan_id != null
-        ) {
+        if (p.allocations || p.allocationUnallocated != null || !seeded || p.loan_id != null) {
           return p;
         }
         return {
@@ -967,8 +959,12 @@ export default function ViewClientProfile() {
     setEditSaving(false);
   };
 
-  const editNetAmount =
-    (parseFloat(editForm.amount) || 0) + (parseFloat(editForm.discount) || 0);
+  const editNetAmount = (parseFloat(editForm.amount) || 0) + (parseFloat(editForm.discount) || 0);
+  const editAllocationAllowed = !!editingPayment && editAllocationsAllowed(editingPayment);
+  // Step C UI on ho aur payment loan na ho to legacy Bill No manual edit band —
+  // reference sirf admin/developer ke picker se, staff purana ref unchanged rakhta hai.
+  const editReferenceManaged =
+    !!editingPayment && allocationUiEnabled && editingPayment.loan_id == null;
 
   /** New-payment form jaisa reference switch — sirf admin/dev ko dikhta hai. */
   const handleEditReferenceType = (type: "none" | "job" | "sale") => {
@@ -996,7 +992,7 @@ export default function ViewClientProfile() {
     if (!editingPayment || editSaving) return;
 
     // Admin/developer hi existing allocation badal sakta hai (server flag).
-    const allocationEditable = editAllocationsAllowed(editingPayment);
+    const allocationEditable = editAllocationAllowed;
     const net = (parseFloat(editForm.amount) || 0) + (parseFloat(editForm.discount) || 0);
     let checked: ReturnType<typeof validatePaymentAllocations> | null = null;
     if (allocationEditable) {
@@ -1019,7 +1015,7 @@ export default function ViewClientProfile() {
       discount: number;
       payment_mode: string;
       payment_type: string;
-      bill_no: string | null;
+      bill_no?: string | null;
       remarks: string;
       job_id?: string | null;
     } = {
@@ -1032,19 +1028,23 @@ export default function ViewClientProfile() {
       discount: parseFloat(editForm.discount) || 0,
       payment_mode: editForm.payment_mode,
       payment_type: editForm.payment_type || "Full",
-      bill_no: editForm.bill_no.trim() || null,
       remarks: editForm.remarks,
       // NOTE: net_amount is GENERATED ALWAYS column in DB — never include it in updates
     };
-    // Reference change sirf admin/developer ke liye — staff ki purani fields
-    // bilkul waisi hi rehti hain.
-    if (allocationEditable) {
-      updates.job_id =
-        editRefType === "job"
-          ? jobs.find((j) => String(j.id) === editJobId)?.job_id ?? null
-          : null;
-      if (editRefType === "sale") updates.bill_no = editSaleCode || updates.bill_no;
-      if (editRefType === "none") updates.bill_no = null;
+
+    if (editReferenceManaged) {
+      // Reference/admin picker active. Staff ke liye bill_no/job_id update me hi
+      // nahi bhejte — DB me purana legacy ref waisa ka waisa rehta hai.
+      if (allocationEditable) {
+        updates.job_id =
+          editRefType === "job"
+            ? (jobs.find((j) => String(j.id) === editJobId)?.job_id ?? null)
+            : null;
+        updates.bill_no = editRefType === "sale" ? editSaleCode || null : null;
+      }
+    } else {
+      // Kill-switch OFF ya loan payment — purana Bill No behavior bilkul same.
+      updates.bill_no = editForm.bill_no.trim() || null;
     }
 
     setEditSaving(true);
@@ -2433,8 +2433,8 @@ export default function ViewClientProfile() {
             <>
               <div className="px-4 py-3 border-b border-app theme-panel-2">
                 <p className="text-[10px] font-semibold text-muted">
-                  Money state allocation se aata hai — status=3 (manual Paid) bill par bhi
-                  allocated amount dekho.
+                  Money state allocation se aata hai — status=3 (manual Paid) bill par bhi allocated
+                  amount dekho.
                 </p>
               </div>
               <div className="hidden md:block overflow-x-auto">
@@ -2471,7 +2471,7 @@ export default function ViewClientProfile() {
                             state={bill.state}
                             legacyStatus={
                               bill.sourceType === "job"
-                                ? jobs.find((j) => j.id === bill.sourceId)?.status ?? null
+                                ? (jobs.find((j) => j.id === bill.sourceId)?.status ?? null)
                                 : null
                             }
                           />
@@ -2505,7 +2505,7 @@ export default function ViewClientProfile() {
                         state={bill.state}
                         legacyStatus={
                           bill.sourceType === "job"
-                            ? jobs.find((j) => j.id === bill.sourceId)?.status ?? null
+                            ? (jobs.find((j) => j.id === bill.sourceId)?.status ?? null)
                             : null
                         }
                       />
@@ -2521,7 +2521,9 @@ export default function ViewClientProfile() {
                       </div>
                       <div>
                         <p className="text-muted uppercase font-bold">Remaining</p>
-                        <p className="text-red-300 font-black">₹{fmt(Math.max(0, bill.remaining))}</p>
+                        <p className="text-red-300 font-black">
+                          ₹{fmt(Math.max(0, bill.remaining))}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -2831,174 +2833,182 @@ export default function ViewClientProfile() {
             </div>
             <form onSubmit={handleUpdatePayment} className="flex min-h-0 flex-1 flex-col">
               <div className="space-y-4 overflow-y-auto px-6 py-4">
-              {[
-                { label: "Amount", key: "amount", type: "number" },
-                { label: "Payment Date", key: "payment_date", type: "date" },
-                { label: "Discount", key: "discount", type: "number" },
-              ].map((f) => (
-                <div key={f.key}>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
-                    {f.label}
-                  </label>
-                  <input
-                    type={f.type}
-                    step="0.01"
-                    required={f.key !== "discount"}
-                    value={editForm[f.key as keyof typeof editForm]}
-                    onChange={(e) => setEditForm({ ...editForm, [f.key]: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
-                  />
-                </div>
-              ))}
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
-                  Payment Mode
-                </label>
-                <select
-                  value={editForm.payment_mode}
-                  onChange={(e) => setEditForm({ ...editForm, payment_mode: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
-                >
-                  {PAYMENT_MODES.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { label: "Amount", key: "amount", type: "number" },
+                  { label: "Payment Date", key: "payment_date", type: "date" },
+                  { label: "Discount", key: "discount", type: "number" },
+                ].map((f) => (
+                  <div key={f.key}>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
+                      {f.label}
+                    </label>
+                    <input
+                      type={f.type}
+                      step="0.01"
+                      required={f.key !== "discount"}
+                      value={editForm[f.key as keyof typeof editForm]}
+                      onChange={(e) => setEditForm({ ...editForm, [f.key]: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                    />
+                  </div>
+                ))}
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
-                    Payment Type
+                    Payment Mode
                   </label>
                   <select
-                    value={editForm.payment_type}
-                    onChange={(e) => setEditForm({ ...editForm, payment_type: e.target.value })}
+                    value={editForm.payment_mode}
+                    onChange={(e) => setEditForm({ ...editForm, payment_mode: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
                   >
-                    {PAYMENT_TYPES.map((m) => (
+                    {PAYMENT_MODES.map((m) => (
                       <option key={m}>{m}</option>
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
-                    Bill No.
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Optional"
-                    value={editForm.bill_no}
-                    onChange={(e) => setEditForm({ ...editForm, bill_no: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors placeholder:text-muted dark:placeholder:text-muted"
-                  />
-                </div>
-              </div>
-
-              {/* STEP C: edit modal me reference + allocation — sirf server flag
-                  true (admin/developer) aur non-loan payment ke liye. */}
-              {editAllocationsAllowed(editingPayment) && (
-                <div className="space-y-3 rounded-xl border border-app bg-panel-2/40 p-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
-                      Reference
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
+                      Payment Type
                     </label>
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          { key: "none", label: "No reference", icon: <Receipt size={11} /> },
-                          { key: "job", label: "Job", icon: <Wrench size={11} /> },
-                          { key: "sale", label: "Sale", icon: <ShoppingCart size={11} /> },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          disabled={editSaving}
-                          onClick={() => handleEditReferenceType(opt.key)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 ${
-                            editRefType === opt.key
-                              ? "bg-blue-600 !text-white border-blue-600"
-                              : "border-app-2 text-app-2 hover:bg-white/5"
-                          }`}
-                        >
-                          {opt.icon}
-                          {opt.label}
-                        </button>
+                    <select
+                      value={editForm.payment_type}
+                      onChange={(e) => setEditForm({ ...editForm, payment_type: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      {PAYMENT_TYPES.map((m) => (
+                        <option key={m}>{m}</option>
                       ))}
-                    </div>
+                    </select>
                   </div>
-
-                  {editRefType === "job" && (
-                    <select
-                      disabled={editSaving}
-                      value={editJobId}
-                      onChange={(e) => handleEditJobChange(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
-                    >
-                      <option value="">— Select a job —</option>
-                      {jobs.length === 0 && <option disabled>No jobs found</option>}
-                      {jobs.map((job) => (
-                        <option key={job.id} value={job.id}>
-                          {jobOptionLabel(job, remainingForJob(job.id))}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  {editRefType === "sale" && (
-                    <select
-                      disabled={editSaving}
-                      value={editSaleCode}
-                      onChange={(e) => handleEditSaleChange(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
-                    >
-                      <option value="">— Select a sale —</option>
-                      {directSales.length === 0 && <option disabled>No sales found</option>}
-                      {directSales.map((sale) => (
-                        <option key={sale.id} value={sale.sale_code}>
-                          {sale.sale_code} — ₹{fmt(sale.total_amount || 0)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <PaymentAllocationPicker
-                    bills={allocationBills}
-                    netAmount={editNetAmount}
-                    value={editAllocations}
-                    onChange={setEditAllocations}
-                    disabled={editSaving}
-                    compact
-                  />
-
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
-                      Allocation reason (audit log)
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
+                      Bill No.
                     </label>
                     <input
                       type="text"
-                      required={allocationSignature(editAllocations) !== editOriginalSignature}
-                      minLength={3}
-                      disabled={editSaving}
-                      value={editReason}
-                      onChange={(e) => setEditReason(e.target.value)}
-                      placeholder="e.g. corrected job reference"
-                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                      placeholder="Optional"
+                      value={editForm.bill_no}
+                      disabled={editReferenceManaged}
+                      onChange={(e) => setEditForm({ ...editForm, bill_no: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors placeholder:text-muted dark:placeholder:text-muted disabled:opacity-60"
                     />
+                    {editReferenceManaged && (
+                      <p className="mt-1 text-[10px] leading-relaxed text-muted">
+                        {editAllocationAllowed
+                          ? "Reference niche wale section se badlein."
+                          : "Reference sirf admin/developer badal sakta hai."}
+                      </p>
+                    )}
                   </div>
                 </div>
-              )}
 
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
-                  Remarks
-                </label>
-                <textarea
-                  rows={2}
-                  value={editForm.remarks}
-                  onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors resize-none placeholder:text-muted dark:placeholder:text-muted"
-                />
-              </div>
+                {/* STEP C: edit modal me reference + allocation — sirf server flag
+                  true (admin/developer) aur non-loan payment ke liye. */}
+                {editAllocationAllowed && (
+                  <div className="space-y-3 rounded-xl border border-app bg-panel-2/40 p-3">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
+                        Reference
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { key: "none", label: "No reference", icon: <Receipt size={11} /> },
+                            { key: "job", label: "Job", icon: <Wrench size={11} /> },
+                            { key: "sale", label: "Sale", icon: <ShoppingCart size={11} /> },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            disabled={editSaving}
+                            onClick={() => handleEditReferenceType(opt.key)}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 ${
+                              editRefType === opt.key
+                                ? "bg-blue-600 !text-white border-blue-600"
+                                : "border-app-2 text-app-2 hover:bg-white/5"
+                            }`}
+                          >
+                            {opt.icon}
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {editRefType === "job" && (
+                      <select
+                        disabled={editSaving}
+                        value={editJobId}
+                        onChange={(e) => handleEditJobChange(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
+                      >
+                        <option value="">— Select a job —</option>
+                        {jobs.length === 0 && <option disabled>No jobs found</option>}
+                        {jobs.map((job) => (
+                          <option key={job.id} value={job.id}>
+                            {jobOptionLabel(job, remainingForJob(job.id))}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {editRefType === "sale" && (
+                      <select
+                        disabled={editSaving}
+                        value={editSaleCode}
+                        onChange={(e) => handleEditSaleChange(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
+                      >
+                        <option value="">— Select a sale —</option>
+                        {directSales.length === 0 && <option disabled>No sales found</option>}
+                        {directSales.map((sale) => (
+                          <option key={sale.id} value={sale.sale_code}>
+                            {sale.sale_code} — ₹{fmt(sale.total_amount || 0)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <PaymentAllocationPicker
+                      bills={allocationBills}
+                      netAmount={editNetAmount}
+                      value={editAllocations}
+                      onChange={setEditAllocations}
+                      disabled={editSaving}
+                      compact
+                    />
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
+                        Allocation reason (audit log)
+                      </label>
+                      <input
+                        type="text"
+                        required={allocationSignature(editAllocations) !== editOriginalSignature}
+                        minLength={3}
+                        disabled={editSaving}
+                        value={editReason}
+                        onChange={(e) => setEditReason(e.target.value)}
+                        placeholder="e.g. corrected job reference"
+                        className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
+                    Remarks
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editForm.remarks}
+                    onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors resize-none placeholder:text-muted dark:placeholder:text-muted"
+                  />
+                </div>
               </div>
               <div className="flex gap-3 border-t border-app px-6 py-3">
                 <button

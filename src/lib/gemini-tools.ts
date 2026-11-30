@@ -100,10 +100,7 @@ async function loadJobAllocationTotals(
  * Sirf informational enrichment. Bill amount vs allocated amount se derived
  * payment_state; job status (khaas kar 3) se nahi. Koi write action nahi.
  */
-function attachJobPaymentState<T extends object>(
-  jobs: T[],
-  totals: Map<number, number>
-): T[] {
+function attachJobPaymentState<T extends object>(jobs: T[], totals: Map<number, number>): T[] {
   for (const job of jobs) {
     const row = job as Record<string, unknown>;
     const allocated = totals.get(Number(row.id)) || 0;
@@ -798,7 +795,9 @@ export async function executeGeminiTool(
           .join(",");
         const { data: jobsObj } = await supabase
           .from("transaction_list")
-          .select("id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
+          .select(
+            "id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created"
+          )
           .eq("del_status", 0)
           .or(ors)
           .order("date_created", { ascending: false })
@@ -814,7 +813,8 @@ export async function executeGeminiTool(
         return {
           result: `Customer not found in client list, but found these recent jobs matching '${customerName}'`,
           recent_jobs: jobsObj,
-          payment_state_note: "Derived from payment_allocations, not job status; informational only.",
+          payment_state_note:
+            "Derived from payment_allocations, not job status; informational only.",
         };
       }
 
@@ -825,7 +825,9 @@ export async function executeGeminiTool(
         const ids = customers.map((c) => c.id);
         const { data: jobs } = await supabase
           .from("transaction_list")
-          .select("id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
+          .select(
+            "id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created"
+          )
           .eq("del_status", 0)
           .in("client_name", ids)
           .order("date_created", { ascending: false });
@@ -935,12 +937,14 @@ export async function executeGeminiTool(
           ) || jobs[0];
         return {
           job_details: exact,
-          payment_state_note: "Derived from payment_allocations (source_id=canonical id), not status.",
+          payment_state_note:
+            "Derived from payment_allocations (source_id=canonical id), not status.",
         };
       }
       return {
         matching_jobs: jobs,
-        payment_state_note: "Derived from payment_allocations (source_id=canonical id), not status.",
+        payment_state_note:
+          "Derived from payment_allocations (source_id=canonical id), not status.",
       };
     }
 
@@ -1529,10 +1533,7 @@ async function buildLiveContext(role: AiRole): Promise<string> {
   const stateTotals = await loadJobAllocationTotals(stateJobs.map((j) => j.id));
   const stateCounts = { unpaid: 0, partial: 0, paid: 0, advance: 0 };
   stateJobs.forEach((j) => {
-    const state = deriveBillPaymentState(
-      Number(j.amount) || 0,
-      stateTotals.get(Number(j.id)) || 0
-    );
+    const state = deriveBillPaymentState(Number(j.amount) || 0, stateTotals.get(Number(j.id)) || 0);
     stateCounts[state]++;
   });
   lines.push(

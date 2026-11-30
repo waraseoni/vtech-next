@@ -495,8 +495,8 @@ export default function LendersPage() {
       {/* Add/Edit Lender Modal */}
       {showModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-lg shadow-2xl">
-            <div className="flex items-center justify-between p-5 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <h3 className="font-bold text-white flex items-center gap-2">
                 {editing ? (
                   <>
@@ -515,7 +515,7 @@ export default function LendersPage() {
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4">
+            <form onSubmit={handleSave} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {formErr && (
                 <div className="flex items-center gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs">
                   <AlertCircle size={14} /> {formErr}
@@ -681,8 +681,8 @@ export default function LendersPage() {
       {/* Pay EMI Modal */}
       {showPayModal && payingLender && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-sm shadow-2xl">
-            <div className="flex items-center justify-between p-5 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <h3 className="font-bold text-white flex items-center gap-2">
                 <CreditCard size={16} className="text-emerald-400" /> Pay EMI —{" "}
                 {payingLender.fullname}
@@ -694,7 +694,7 @@ export default function LendersPage() {
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={handlePayEMI} className="p-5 space-y-4">
+            <form onSubmit={handlePayEMI} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               {payErr && (
                 <div className="flex items-center gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs">
                   <AlertCircle size={14} /> {payErr}

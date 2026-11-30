@@ -444,8 +444,8 @@ export default function ClientAmtPage() {
 
       {showModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className="w-full max-w-2xl rounded-3xl border border-app bg-panel shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-app">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between px-5 py-4 border-b border-app">
               <div>
                 <h3 className="text-base font-black text-white">
                   {form.id ? "Update Client Amount" : "Add New Client"}
@@ -462,7 +462,10 @@ export default function ClientAmtPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="px-5 py-5 space-y-4">
+            <form
+              onSubmit={handleSave}
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5"
+            >
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="First Name">
                   <input
@@ -528,7 +531,7 @@ export default function ClientAmtPage() {
                 />
               </Field>
 
-              <div className="flex justify-end gap-2 pt-4 border-t border-app">
+              <div className="flex shrink-0 justify-end gap-2 border-t border-app pt-4">
                 <button type="button" onClick={closeModal} className={btnGhost}>
                   Cancel
                 </button>

@@ -3084,8 +3084,8 @@ function JobsListContent({
       {/* ── Filter Modal ── */}
       {showFilterModal && (
         <div className="fixed inset-0 bg-black/70 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white dark:bg-panel border border-app-2 dark:border-app rounded-2xl w-full max-w-sm p-5 shadow-2xl">
-            <div className="flex justify-between items-center mb-4">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app-2 bg-white p-5 shadow-2xl dark:border-app dark:bg-panel">
+            <div className="flex shrink-0 justify-between items-center mb-4">
               <h3 className="font-black text-app dark:text-white">Filter Transactions</h3>
               <button
                 onClick={() => setShowFilterModal(false)}
@@ -3094,7 +3094,7 @@ function JobsListContent({
                 <X size={18} />
               </button>
             </div>
-            <div className="space-y-3">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
               {[
                 { label: "From Date", value: dateFrom, set: setDateFrom },
                 { label: "To Date", value: dateTo, set: setDateTo },
@@ -3178,20 +3178,20 @@ function JobsListContent({
                 )}
                 {spotCleaning ? "Clean ho raha hai…" : "Delivered Spots Clean karo"}
               </button>
-              <div className="flex gap-2 pt-1">
-                <button
-                  onClick={resetFilters}
-                  className="flex-1 bg-panel-2 hover:bg-panel-2 dark:bg-panel-2 dark:hover:bg-[#2a3550] text-app dark:text-muted p-2.5 rounded-xl text-sm font-bold transition-all"
-                >
-                  Reset
-                </button>
-                <button
-                  onClick={applyMobileFilter}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 !text-white p-2.5 rounded-xl text-sm font-bold transition-all"
-                >
-                  Apply Filter
-                </button>
-              </div>
+            </div>
+            <div className="flex shrink-0 gap-2 border-t border-app pt-3">
+              <button
+                onClick={resetFilters}
+                className="flex-1 bg-panel-2 hover:bg-panel-2 dark:bg-panel-2 dark:hover:bg-[#2a3550] text-app dark:text-muted p-2.5 rounded-xl text-sm font-bold transition-all"
+              >
+                Reset
+              </button>
+              <button
+                onClick={applyMobileFilter}
+                className="flex-1 bg-blue-600 hover:bg-blue-700 !text-white p-2.5 rounded-xl text-sm font-bold transition-all"
+              >
+                Apply Filter
+              </button>
             </div>
           </div>
         </div>

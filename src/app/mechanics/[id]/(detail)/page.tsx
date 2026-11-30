@@ -1043,8 +1043,8 @@ export default function MechanicDetailPage() {
             if (e.target === e.currentTarget) setShowPayModal(false);
           }}
         >
-          <div className="bg-panel border border-app rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="px-6 py-5 bg-emerald-500/10 border-b border-emerald-500/20 flex items-center justify-between">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-app bg-panel shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-emerald-500/20 px-6 py-5 bg-emerald-500/10">
               <h3 className="text-lg font-black text-emerald-400 flex items-center gap-2">
                 <CreditCard size={20} /> New Payment
               </h3>
@@ -1055,7 +1055,10 @@ export default function MechanicDetailPage() {
                 <ChevronLeft className="rotate-180" />
               </button>
             </div>
-            <form onSubmit={handleAddPayment} className="p-6 space-y-5">
+            <form
+              onSubmit={handleAddPayment}
+              className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6"
+            >
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black text-muted uppercase tracking-widest ml-1">
                   Staff Member

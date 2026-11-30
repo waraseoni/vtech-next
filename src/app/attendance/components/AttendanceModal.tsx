@@ -204,9 +204,9 @@ export default function AttendanceModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-panel border border-app rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl animate-in zoom-in-95 duration-150">
         {/* ── Modal Header ── */}
-        <div className="flex items-center justify-between px-4 py-3.5 bg-app border-b border-app">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3.5 bg-app border-b border-app">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
               <CheckCircle2 size={16} />
@@ -225,7 +225,7 @@ export default function AttendanceModal({
         </div>
 
         {/* ── Modal Body ── */}
-        <div className="p-4 space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           {/* Mechanic Info Card */}
           <div className="bg-app border border-app rounded-xl px-3 py-2.5 flex items-center justify-between">
             <div className="flex items-center gap-2.5 min-w-0">

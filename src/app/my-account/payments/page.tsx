@@ -113,10 +113,21 @@ export default function MyPaymentsPage() {
                   </td>
                   <td className="px-4 py-3 text-muted text-sm">{p.payment_mode || "—"}</td>
                   <td className="px-4 py-3 text-muted text-sm">
-                    <div>{p.job_id ? `#${p.job_id}` : p.billNo ? p.billNo : p.loan_id ? `Loan #${p.loan_id}` : "—"}</div>
+                    <div>
+                      {p.job_id
+                        ? `#${p.job_id}`
+                        : p.billNo
+                          ? p.billNo
+                          : p.loan_id
+                            ? `Loan #${p.loan_id}`
+                            : "—"}
+                    </div>
                     {allocationUiEnabled && !p.loan_id && (
                       <div className="mt-1">
-                        <AllocationChips allocations={p.allocations ?? []} unallocated={p.unallocated} />
+                        <AllocationChips
+                          allocations={p.allocations ?? []}
+                          unallocated={p.unallocated}
+                        />
                       </div>
                     )}
                   </td>

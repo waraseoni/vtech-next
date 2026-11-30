@@ -1858,9 +1858,9 @@ export default function SalaryPageInner({
             if (e.target === e.currentTarget) setShowRateModal(false);
           }}
         >
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="px-4 py-3.5 bg-app border-b border-app flex items-center justify-between">
+            <div className="flex shrink-0 items-center justify-between border-b border-app px-4 py-3.5 bg-app">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
                   <Coins size={16} />
@@ -1879,7 +1879,10 @@ export default function SalaryPageInner({
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={updateSalaryRate} className="p-4 space-y-4">
+            <form
+              onSubmit={updateSalaryRate}
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4"
+            >
               {/* Mechanic Info Card */}
               <div className="bg-app p-3 rounded-xl border border-app flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -2002,9 +2005,9 @@ export default function SalaryPageInner({
             if (e.target === e.currentTarget) setShowPayoutModal(false);
           }}
         >
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="px-4 py-3.5 bg-emerald-950/30 border-b border-emerald-500/20 flex items-center justify-between">
+            <div className="flex shrink-0 items-center justify-between border-b border-emerald-500/20 px-4 py-3.5 bg-emerald-950/30">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
                   <CreditCard size={16} />
@@ -2023,7 +2026,7 @@ export default function SalaryPageInner({
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handlePayout} className="p-4 space-y-4">
+            <form onSubmit={handlePayout} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
               {/* Employee Summary Card */}
               <div className="bg-app p-3 rounded-xl border border-app space-y-2">
                 <div className="flex items-center justify-between">

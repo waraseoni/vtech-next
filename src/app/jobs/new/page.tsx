@@ -1066,9 +1066,9 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
       {/* Add New Client Modal */}
       {showAddClientModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-md shadow-2xl">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-app">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-700 rounded-xl flex items-center justify-center">
                   <User size={18} className="text-white" />
@@ -1087,7 +1087,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls}>
@@ -1169,7 +1169,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center gap-3 p-5 border-t border-app">
+            <div className="flex shrink-0 items-center gap-3 border-t border-app p-5">
               <button
                 onClick={saveNewClient}
                 disabled={savingClient}
@@ -1201,9 +1201,9 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
       {/* Quick Add Master Service Modal */}
       {showAddServiceModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-md shadow-2xl">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-app">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-700 rounded-xl flex items-center justify-center">
                   <Wrench size={18} className="text-white" />
@@ -1224,7 +1224,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               <div>
                 <label className={labelCls}>
                   Service Name <span className="text-red-400">*</span>
@@ -1278,7 +1278,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center gap-3 p-5 border-t border-app">
+            <div className="flex shrink-0 items-center gap-3 border-t border-app p-5">
               <button
                 type="button"
                 onClick={handleSaveNewService}
@@ -1312,9 +1312,9 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
       {/* Quick Add Master Product Modal */}
       {showAddProductModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-md shadow-2xl">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-5 border-b border-app">
+            <div className="flex shrink-0 items-center justify-between p-5 border-b border-app">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-emerald-700 rounded-xl flex items-center justify-center">
                   <Package size={18} className="text-white" />
@@ -1335,7 +1335,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               <div>
                 <label className={labelCls}>
                   Product Name <span className="text-red-400">*</span>
@@ -1419,7 +1419,7 @@ function ManageJobPageInner({ params }: { params: Promise<{ id?: string }> }) {
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center gap-3 p-5 border-t border-app">
+            <div className="flex shrink-0 items-center gap-3 border-t border-app p-5">
               <button
                 type="button"
                 onClick={handleSaveNewProduct}

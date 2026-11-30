@@ -319,8 +319,8 @@ function AdvanceLedgerContent() {
       {/* Add/Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-panel border border-app rounded-2xl w-full max-w-sm shadow-2xl p-5">
-            <div className="flex items-center justify-between mb-4">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl p-5">
+            <div className="flex shrink-0 items-center justify-between mb-4">
               <h3 className="font-black text-white">
                 {editRow ? "Edit Advance Entry" : "New Advance Entry"}
               </h3>
@@ -334,7 +334,7 @@ function AdvanceLedgerContent() {
                 <X size={14} />
               </button>
             </div>
-            <div className="space-y-3">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
               <div>
                 <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
                   Staff *
@@ -384,34 +384,34 @@ function AdvanceLedgerContent() {
                   className="w-full px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 outline-none focus:border-blue-500/50"
                 />
               </div>
-              <div className="flex gap-3 pt-2">
-                {/* GEOFENCE (Tier A): staff bahar ho to save block + toast */}
-                <CanWrite>
-                  <button
-                    onClick={handleSave}
-                    disabled={saving}
-                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 disabled:opacity-50 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-all"
-                  >
-                    {saving ? (
-                      <>
-                        <Loader2 size={13} className="animate-spin" />
-                        Saving…
-                      </>
-                    ) : (
-                      "Save Entry"
-                    )}
-                  </button>
-                </CanWrite>
+            </div>
+            <div className="flex shrink-0 gap-3 border-t border-app pt-2">
+              {/* GEOFENCE (Tier A): staff bahar ho to save block + toast */}
+              <CanWrite>
                 <button
-                  onClick={() => {
-                    setShowModal(false);
-                    setEditRow(null);
-                  }}
-                  className="px-6 py-2.5 bg-panel-2 border border-app text-muted rounded-xl text-xs font-bold hover:text-white"
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 disabled:opacity-50 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-all"
                 >
-                  Cancel
+                  {saving ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" />
+                      Saving…
+                    </>
+                  ) : (
+                    "Save Entry"
+                  )}
                 </button>
-              </div>
+              </CanWrite>
+              <button
+                onClick={() => {
+                  setShowModal(false);
+                  setEditRow(null);
+                }}
+                className="px-6 py-2.5 bg-panel-2 border border-app text-muted rounded-xl text-xs font-bold hover:text-white"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>

@@ -1867,13 +1867,13 @@ ${svcHtml}${prodHtml}
       {/* ══ ADD PAYMENT MODAL ════════════════════════════════════════════════ */}
       {showPayModal && (
         <div
-          className="fixed inset-0 bg-black/60 z-[70] flex items-end sm:items-center justify-center px-0 sm:px-4 pt-0 sm:pt-4 pb-[72px] md:pb-0"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-2 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowPayModal(false);
           }}
         >
-          <div className="bg-panel rounded-t-2xl sm:rounded-lg shadow-2xl w-full sm:max-w-md overflow-hidden border border-app">
-            <div className="bg-[#001f3f] text-white px-5 py-3.5 flex items-center justify-between">
+          <div className="flex max-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl sm:max-h-[calc(100vh-2rem)] sm:max-w-md">
+            <div className="flex shrink-0 items-center justify-between bg-[#001f3f] px-5 py-3.5 text-white">
               <h3 className="font-bold text-base flex items-center gap-2">
                 <IndianRupee size={16} /> Record New Payment
               </h3>
@@ -1885,7 +1885,7 @@ ${svcHtml}${prodHtml}
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
               <div className="bg-blue-500/10 border border-blue-500/20 rounded px-3 py-2 text-sm">
                 <span className="font-semibold text-blue-400">{clientName}</span>
                 <span className="text-muted-2 mx-2">·</span>
@@ -2056,7 +2056,7 @@ ${svcHtml}${prodHtml}
               </div>
             </div>
 
-            <div className="px-5 py-4 bg-panel-2 border-t border-app flex gap-3 flex-wrap">
+            <div className="flex shrink-0 flex-wrap gap-3 border-t border-app bg-panel-2 px-5 py-4">
               <button
                 onClick={() => setShowPayModal(false)}
                 className="flex-1 py-2.5 bg-panel-2 border border-app-2 text-muted rounded font-medium text-sm hover:bg-panel-2 transition-colors"

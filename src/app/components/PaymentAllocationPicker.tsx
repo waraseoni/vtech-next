@@ -60,11 +60,16 @@ export default function PaymentAllocationPicker({
       )}
 
       {!compact && (
-        <div className="flex items-center justify-between">
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted">
-            Adjust against bills
-          </p>
-          <p className="text-[10px] font-bold text-muted">Payment {money(netAmount)}</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted">
+              Adjust against bills (optional)
+            </p>
+            <p className="text-[10px] leading-relaxed text-muted">
+              Ek payment multiple job/sale bills se adjust ho sakti hai.
+            </p>
+          </div>
+          <p className="shrink-0 text-[10px] font-bold text-muted">Payment {money(netAmount)}</p>
         </div>
       )}
 
