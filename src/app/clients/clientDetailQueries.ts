@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchClientContactsWith } from "@/lib/clientContactsQuery";
 import type { ClientContact } from "@/lib/clientContactsQuery";
+import type { BillAllocationOption, PaymentAllocationDraft } from "@/lib/payment-allocation";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 // BUG FIX 14: Client type me image_path optional rakha gaya (photo delete par
@@ -70,6 +71,9 @@ export type Payment = {
   job_id?: string | null;
   bill_no?: string | null;
   loan_id?: number | null;
+  // STEP C (optional): purane seed/cache shapes bhi isi type me valid rahte hain.
+  allocations?: PaymentAllocationDraft[];
+  allocationUnallocated?: number;
 };
 
 export type Loan = {
@@ -99,6 +103,10 @@ export type ClientDetail = {
   loanGiven: number;
   loanRepaid: number;
   monthlyEMI: number;
+  // STEP C (optional): Step B seed ya purana cache bhi backward-compatible.
+  allocationBills?: BillAllocationOption[];
+  /** Server role se derived — browser role par depend nahi karte. */
+  canEditAllocations?: boolean;
 };
 
 export type LoanPaymentRow = {
@@ -136,6 +144,12 @@ export function buildLoanAggregates(loans: Loan[], paymentRows: LoanPaymentRow[]
   return { loans: withPaid, loanGiven, loanRepaid, monthlyEMI };
 }
 
+/**
+ * NOTE (Next 16 Turbopack): ye module client-shared hai (`lib/queries/client-detail.ts`
+ * aur NavbarSearch isse import karte hain). Isliye yahan se server-only
+ * `api-auth` / `server-payment-allocations` kabhi import mat karna. STEP C read
+ * server seed boundary (`[id]/view/ClientDetailSeedProvider.tsx`) me hota hai.
+ */
 export async function fetchClientDetailData(
   supabase: SupabaseClient,
   clientId: number
@@ -210,7 +224,7 @@ export async function fetchClientDetailData(
     reminders: remd || [],
     jobs: jd || [],
     directSales: sd || [],
-    payments: pd || [],
+    payments: (pd || []) as Payment[],
     loans,
     loanGiven,
     loanRepaid,

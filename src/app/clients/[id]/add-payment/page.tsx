@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
@@ -25,6 +25,17 @@ import { PAYMENT_MODES } from "@/lib/payment-enums";
 import { JOB_STATUS } from "@/lib/status-colors";
 import { buildActiveLoans, type ActiveLoanOption } from "../../clientActionQueries";
 import { useClientActionSeed } from "../ClientActionSeed";
+import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import {
+  validatePaymentAllocations,
+  type BillAllocationOption,
+  type PaymentAllocationDraft,
+} from "@/lib/payment-allocation";
+import {
+  fetchAllocationBills,
+  recordPaymentWithAllocations,
+} from "@/lib/payment-allocation-client";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TIMEZONE HELPERS — IST (UTC+5:30)
@@ -81,6 +92,8 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   const queryClient = useQueryClient();
   const clientId = parseInt(resolvedParams.id);
   const paySeed = useClientActionSeed("pay");
+  // STEP C kill-switch: OFF me picker/API write nahi — purana direct insert hi chalega.
+  const allocationUiEnabled = isPaymentAllocationUiEnabled();
 
   const [fetchingMeta, setFetchingMeta] = useState(!paySeed);
   const [loading, setLoading] = useState(false);
@@ -89,6 +102,16 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   const [jobs, setJobs] = useState<JobOption[]>(paySeed?.jobs ?? []);
   const [directSales, setDirectSales] = useState<SaleOption[]>(paySeed?.directSales ?? []);
   const [loans, setLoans] = useState<ActiveLoanOption[]>(paySeed?.loans ?? []);
+
+  // STEP C: bill options + draft allocations. Loan flow inhe kabhi touch nahi karta.
+  // Server seed available ho to pehli paint se picker ready — warna API fetch.
+  const [allocationBills, setAllocationBills] = useState<BillAllocationOption[]>(
+    paySeed?.allocationBills ?? []
+  );
+  const [allocations, setAllocations] = useState<PaymentAllocationDraft[]>([]);
+  const [loadingBills, setLoadingBills] = useState(!paySeed?.allocationBills);
+  const prefilledKeyRef = useRef("");
+  const autoAmountRef = useRef<number | null>(null);
 
   // BUG FIX 1: default date = todayIST(), not toISOString().split('T')[0]
   const [amount, setAmount] = useState("");
@@ -193,8 +216,111 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
     fetchData();
   }, [clientId, paySeed]);
 
+  // STEP C: allocation bills read-only API se (server read helper isi route se
+  // fetchClientAllocationData() call karta hai). Kill-switch OFF par koi network
+  // nahi — purana form waise hi chalega.
+  useEffect(() => {
+    if (!allocationUiEnabled || !Number.isFinite(clientId) || clientId <= 0) return;
+    // Seed safe hai (server RSC se aata hai) — extra round-trip ki zarurat nahi.
+    if (paySeed?.allocationBills) {
+      setAllocationBills(paySeed.allocationBills);
+      setLoadingBills(false);
+      return;
+    }
+    let alive = true;
+    setLoadingBills(true);
+    fetchAllocationBills(clientId)
+      .then((rows) => {
+        if (alive) setAllocationBills(rows);
+      })
+      .catch((err) => {
+        // Bills load fail hone par form usable rehta hai — payment On account save ho sakti hai.
+        console.error(
+          "fetchAllocationBills:",
+          err instanceof Error ? err.message : JSON.stringify(err)
+        );
+      })
+      .finally(() => {
+        if (alive) setLoadingBills(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [clientId, allocationUiEnabled, paySeed?.allocationBills]);
+
   // ── DERIVED ────────────────────────────────────────────────────────────
   const netAmount = (parseFloat(amount) || 0) + (parseFloat(discount) || 0);
+
+  const remainingForJob = (jobId: number) =>
+    allocationBills.find((b) => b.sourceType === "job" && b.sourceId === jobId)?.remaining;
+
+  /**
+   * Job/sale select hote hi ek allocation prefill — user chahe to picker me
+   * badal sakta hai. Amount badalne par sirf tab update karte hain jab draft
+   * abhi bhi hamara auto-generated draft ho (manual edit overwrite nahi).
+   */
+  useEffect(() => {
+    if (!allocationUiEnabled) return;
+    if (referenceType !== "job" && referenceType !== "sale") return;
+    const selected = referenceType === "job" ? selectedJobId : billNo;
+    if (!selected) return;
+    const key = `${referenceType}:${selected}`;
+    // job_id/sale_code seed se aate hain — unhe allocation bill se match karo.
+    const bill =
+      referenceType === "job"
+        ? (() => {
+            const job = jobs.find((j) => String(j.id) === selectedJobId);
+            return job
+              ? allocationBills.find((b) => b.sourceType === "job" && b.sourceId === job.id)
+              : undefined;
+          })()
+        : allocationBills.find((b) => b.sourceType === "sale" && b.sourceCode === billNo);
+    if (!bill) return;
+
+    const cap = bill.remaining > 0 ? bill.remaining : bill.billed;
+    const value = Math.min(Math.max(0, netAmount), cap > 0 ? cap : netAmount);
+    const firstForRef = prefilledKeyRef.current !== key;
+    // Amount pehle blank hone par bhi auto-empty draft track karna zaroori hai —
+    // amount likhne par allocation apne aap populate ho jaye.
+    const stillAuto =
+      !firstForRef &&
+      autoAmountRef.current != null &&
+      ((allocations.length === 0 && autoAmountRef.current === 0) ||
+        (allocations.length === 1 &&
+          allocations[0].sourceType === bill.sourceType &&
+          allocations[0].sourceId === bill.sourceId &&
+          Math.abs(allocations[0].amount - autoAmountRef.current) < 0.005));
+    if (firstForRef) {
+      prefilledKeyRef.current = key;
+    } else if (!stillAuto || Math.abs((allocations[0]?.amount ?? -1) - value) < 0.005) {
+      // Manual edit ya pehle se same value — dobara setState mat karo.
+      return;
+    }
+
+    autoAmountRef.current = value;
+    setAllocations(
+      value > 0
+        ? [
+            {
+              sourceType: bill.sourceType,
+              sourceId: bill.sourceId,
+              amount: value,
+              sourceCode: bill.sourceCode,
+              label: bill.label,
+            },
+          ]
+        : []
+    );
+  }, [
+    allocationUiEnabled,
+    referenceType,
+    selectedJobId,
+    billNo,
+    jobs,
+    allocationBills,
+    netAmount,
+    allocations,
+  ]);
 
   // ── SUBMIT ─────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
@@ -226,49 +352,80 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
 
     setLoading(true);
     try {
-      const paymentData: Record<string, unknown> = {
-        client_id: clientId,
-        amount: amt,
-        // BUG FIX 2: save with +05:30 offset so Supabase stores correct UTC
-        // Plain "YYYY-MM-DD" → Supabase treats as UTC midnight → reads back as prev day in IST
-        payment_date: `${paymentDate}T00:00:00+05:30`,
-        discount: parseFloat(discount) || 0,
-        // net_amount is GENERATED ALWAYS AS (amount + discount) in DB — never insert it
-        payment_mode: paymentMode,
-        remarks: remarks.trim() || null,
-      };
-
       let referenceLabel = "No reference (On account)";
+      let insertedId: number | undefined | null;
 
-      // BUG FIX 9: job_id in client_payments is TEXT (e.g. "28201")
-      // Do NOT parseInt — find the string job_id from the selected job record
-      if (referenceType === "job" && selectedJobId) {
-        const job = jobs.find((j) => String(j.id) === selectedJobId);
-        paymentData.job_id = job?.job_id ?? null;
-        referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
-      } else if (referenceType === "sale" && billNo) {
-        paymentData.bill_no = billNo;
-        referenceLabel = `Sale ${billNo}`;
-      } else if (referenceType === "loan" && selectedLoanId) {
-        const loan = loans.find((l) => String(l.id) === selectedLoanId);
-        paymentData.loan_id = Number(selectedLoanId);
-        // STEP B: payment_type enum me "Loan EMI" nahi hai — valid Full/Partial likho.
-        paymentData.payment_type = loan && amt < loan.emi_amount ? "Partial" : "Full";
-        referenceLabel = `Loan LN-${String(selectedLoanId).padStart(5, "0")}`;
+      // STEP C: non-loan payments allocation API se (cash + adjustment atomic).
+      // Loan flow neeche wale direct insert me hi rehta hai — koi allocation nahi.
+      if (allocationUiEnabled && referenceType !== "loan") {
+        const checked = validatePaymentAllocations(allocations, netAmount);
+        if (!checked.ok) {
+          toast.error(checked.errors.join(" "));
+          return;
+        }
+        if (referenceType === "job" && selectedJobId) {
+          const job = jobs.find((j) => String(j.id) === selectedJobId);
+          referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
+        } else if (referenceType === "sale" && billNo) {
+          referenceLabel = `Sale ${billNo}`;
+        }
+
+        const saved = await recordPaymentWithAllocations({
+          clientId,
+          amount: amt,
+          discount: parseFloat(discount) || 0,
+          paymentDate,
+          paymentMode,
+          paymentType: "Full",
+          remarks: remarks.trim() || null,
+          // net_amount DB-generated hai — payload me kabhi nahi bhejte.
+          allocations: checked.allocations,
+        });
+        insertedId = saved.paymentId;
+      } else {
+        const paymentData: Record<string, unknown> = {
+          client_id: clientId,
+          amount: amt,
+          // BUG FIX 2: save with +05:30 offset so Supabase stores correct UTC
+          // Plain "YYYY-MM-DD" → Supabase treats as UTC midnight → reads back as prev day in IST
+          payment_date: `${paymentDate}T00:00:00+05:30`,
+          discount: parseFloat(discount) || 0,
+          // net_amount is GENERATED ALWAYS AS (amount + discount) in DB — never insert it
+          payment_mode: paymentMode,
+          remarks: remarks.trim() || null,
+        };
+
+        // BUG FIX 9: job_id in client_payments is TEXT (e.g. "28201")
+        // Do NOT parseInt — find the string job_id from the selected job record
+        if (referenceType === "job" && selectedJobId) {
+          const job = jobs.find((j) => String(j.id) === selectedJobId);
+          paymentData.job_id = job?.job_id ?? null;
+          referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
+        } else if (referenceType === "sale" && billNo) {
+          paymentData.bill_no = billNo;
+          referenceLabel = `Sale ${billNo}`;
+        } else if (referenceType === "loan" && selectedLoanId) {
+          const loan = loans.find((l) => String(l.id) === selectedLoanId);
+          paymentData.loan_id = Number(selectedLoanId);
+          // STEP B: payment_type enum me "Loan EMI" nahi hai — valid Full/Partial likho.
+          paymentData.payment_type = loan && amt < loan.emi_amount ? "Partial" : "Full";
+          referenceLabel = `Loan LN-${String(selectedLoanId).padStart(5, "0")}`;
+        }
+
+        const { data: inserted, error } = await supabase
+          .from("client_payments")
+          .insert([paymentData])
+          .select("id")
+          .single();
+        if (error) throw error;
+        insertedId = inserted?.id;
       }
-
-      const { data: inserted, error } = await supabase
-        .from("client_payments")
-        .insert([paymentData])
-        .select("id")
-        .single();
-      if (error) throw error;
 
       // STEP B: payment create par bhi audit — job view pehle se log karta tha.
       void logActivity(
         "Added Client Payment",
         "Clients",
-        inserted?.id ?? clientId,
+        insertedId ?? clientId,
         `Client #${clientId} | ₹${netAmount.toFixed(2)} (${paymentMode}) | ${referenceLabel}`
       );
 
@@ -480,6 +637,11 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                       setSelectedJobId("");
                       setBillNo("");
                       setSelectedLoanId("");
+                      // STEP C: purana prefill hatao — naya reference select hone par
+                      // effect fresh allocation banayega (loan me koi allocation nahi).
+                      prefilledKeyRef.current = "";
+                      autoAmountRef.current = null;
+                      setAllocations([]);
                     }}
                     className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black border transition-all ${
                       referenceType === t
@@ -513,7 +675,11 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
               {referenceType === "job" && (
                 <select
                   value={selectedJobId}
-                  onChange={(e) => setSelectedJobId(e.target.value)}
+                  onChange={(e) => {
+                    prefilledKeyRef.current = "";
+                    autoAmountRef.current = null;
+                    setSelectedJobId(e.target.value);
+                  }}
                   className={inputCls}
                 >
                   <option value="">— Select a job —</option>
@@ -524,6 +690,9 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                       {job.job_id || `#${job.id}`}
                       {job.code ? ` [${job.code}]` : ""} — {job.item} — {inr(job.amount || 0)} ·{" "}
                       {JOB_STATUS[job.status]?.label ?? "Unknown"}
+                      {allocationUiEnabled && remainingForJob(job.id) !== undefined && (
+                        <> · Remaining {inr(remainingForJob(job.id)!)}</>
+                      )}
                     </option>
                   ))}
                 </select>
@@ -532,7 +701,11 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
               {referenceType === "sale" && (
                 <select
                   value={billNo}
-                  onChange={(e) => setBillNo(e.target.value)}
+                  onChange={(e) => {
+                    prefilledKeyRef.current = "";
+                    autoAmountRef.current = null;
+                    setBillNo(e.target.value);
+                  }}
                   className={inputCls}
                 >
                   <option value="">— Select a sale —</option>
@@ -561,6 +734,20 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                 </select>
               )}
             </div>
+
+            {/* STEP C: bill-wise adjustment. Loan reference me ye UI nahi —
+                kill-switch OFF par bhi purana form same rehta hai. */}
+            {allocationUiEnabled && referenceType !== "loan" && (
+              <div className="rounded-2xl border border-app bg-panel-2/40 p-3">
+                <PaymentAllocationPicker
+                  bills={allocationBills}
+                  netAmount={netAmount}
+                  value={allocations}
+                  onChange={setAllocations}
+                  disabled={loading || loadingBills}
+                />
+              </div>
+            )}
 
             {/* Remarks */}
             <div>

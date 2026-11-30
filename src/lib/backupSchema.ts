@@ -101,6 +101,8 @@ export const GENERATED_COLUMNS: Record<string, string[]> = {
   // PostgreSQL 428C9 deta hai. DB apna id khud banayega.
   staff_duty_schedule: ["id"],
   staff_geofence_permit: ["id"],
+  // Step C: payment_allocations.id bigint generated always as identity
+  payment_allocations: ["id"],
 };
 
 export function parseOpenApiToSchema(

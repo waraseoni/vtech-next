@@ -193,7 +193,7 @@ async function main() {
   }
 
   // ── Restore ─────────────────────────────────────────────────────────────────
-  const GENERATED = { client_payments: ['net_amount'] };
+  const GENERATED = { client_payments: ['net_amount'], payment_allocations: ['id'] };
   let totalRestored = 0;
 
   for (const table of tables) {

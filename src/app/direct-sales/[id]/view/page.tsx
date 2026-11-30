@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,19 @@ import { useServerSeed } from "@/app/components/ServerSeed";
 import { numberToWords } from "@/lib/utils";
 import { substituteTemplate, firmVars, resolveTemplate } from "@/lib/whatsapp";
 import { toast } from "@/lib/toast";
+import { todayIST } from "@/lib/dateUtils";
+import { PAYMENT_MODES } from "@/lib/payment-enums";
+import {
+  fetchAllocationBills,
+  recordPaymentWithAllocations,
+} from "@/lib/payment-allocation-client";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import {
+  deriveBillPaymentState,
+  validatePaymentAllocations,
+  type BillAllocationOption,
+} from "@/lib/payment-allocation";
+import PaymentStateBadge from "@/app/components/PaymentStateBadge";
 import PageLoader from "@/components/PageLoader";
 import WaPreviewModal from "@/components/WaPreviewModal";
 import {
@@ -35,7 +48,12 @@ import {
   FileText,
   Info,
   Sparkles,
+  Loader2,
+  X,
 } from "lucide-react";
+
+// Step C UI kill-switch: OFF par ye naya payment flow hide rehta hai.
+const ALLOC_UI = isPaymentAllocationUiEnabled();
 
 // ─── Payment config ───────────────────────────────────────────────────────────
 const PAY_CFG: Record<
@@ -114,11 +132,51 @@ export default function ViewSalePage() {
   const saleId = Number(params.id);
   const seed = useServerSeed<Sale>("direct-sale-view");
 
-  const { data: sale, isPending: loading } = useQuery({
+  const {
+    data: sale,
+    isPending: loading,
+    refetch,
+  } = useQuery({
     ...directSaleOptions(saleId),
     initialData: seed,
   });
   const sysInfo = useSystemInfo();
+  // Step C: is sale ka allocation-backed bill + payment modal state.
+  const [saleBill, setSaleBill] = useState<BillAllocationOption | null>(null);
+  const [billErr, setBillErr] = useState("");
+  const billSeq = useRef(0);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState("");
+  const [payDiscount, setPayDiscount] = useState("0");
+  const [payMode, setPayMode] = useState("Cash");
+  const [payDate, setPayDate] = useState(todayIST());
+  const [payRemarks, setPayRemarks] = useState("");
+  const [savingPay, setSavingPay] = useState(false);
+
+  const loadSaleBill = useCallback(async (clientId: number, id: number) => {
+    const seq = ++billSeq.current;
+    try {
+      const list = await fetchAllocationBills(clientId);
+      if (seq !== billSeq.current) return;
+      setSaleBill(list.find((b) => b.sourceType === "sale" && b.sourceId === id) ?? null);
+      setBillErr("");
+    } catch (err) {
+      if (seq !== billSeq.current) return;
+      setSaleBill(null);
+      setBillErr(err instanceof Error ? err.message : "Bills load nahi ho paye");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ALLOC_UI || !sale?.client_id) {
+      billSeq.current += 1;
+      setSaleBill(null);
+      setBillErr("");
+      return;
+    }
+    void loadSaleBill(sale.client_id, sale.id);
+  }, [sale?.client_id, sale?.id, loadSaleBill]);
+
   // Sprint 3 #14: WA preview (direct open nahi)
   const [waPreview, setWaPreview] = useState<{ phone: string; msg: string } | null>(null);
   const openWaPreview = () => {
@@ -141,6 +199,74 @@ export default function ViewSalePage() {
   const printInvoice = () => {
     if (!sale) return;
     window.open(`/api/print-direct-sale-invoice?id=${sale.id}`, "_blank");
+  };
+
+  const openPayModal = () => {
+    if (!sale) return;
+    // Sale ke legacy mode ko API enum me map karo (Card jaise values invalid).
+    setPayMode(
+      (PAYMENT_MODES as readonly string[]).includes(sale.payment_mode) ? sale.payment_mode : "Cash"
+    );
+    setPayAmount("");
+    setPayDiscount("0");
+    setPayDate(todayIST());
+    setPayRemarks("");
+    setPayOpen(true);
+  };
+
+  const savePayment = async () => {
+    if (!sale?.client_id) return;
+    const amt = Number(payAmount);
+    const disc = Number(payDiscount) || 0;
+    if (!(amt > 0)) {
+      toast.error("Valid amount enter karo!");
+      return;
+    }
+    setSavingPay(true);
+    try {
+      const net = Math.round((amt + disc) * 100) / 100;
+      const remaining = saleBill && saleBill.remaining > 0 ? saleBill.remaining : net;
+      const checked = validatePaymentAllocations(
+        [
+          {
+            sourceType: "sale",
+            sourceId: sale.id,
+            amount: Math.min(net, remaining),
+            sourceCode: sale.sale_code,
+            label: `Sale ${sale.sale_code}`,
+          },
+        ],
+        net
+      );
+      if (!checked.ok) {
+        toast.error(checked.errors.join(" "));
+        setSavingPay(false);
+        return;
+      }
+      const saved = await recordPaymentWithAllocations({
+        clientId: sale.client_id,
+        amount: amt,
+        discount: disc,
+        paymentDate: payDate || todayIST(),
+        paymentMode: payMode,
+        paymentType: "Full",
+        remarks: payRemarks.trim() || null,
+        // RPC is allocation se legacy `bill_no` = sale_code bhi bhar deta hai.
+        allocations: checked.allocations,
+      });
+      toast.success(
+        saved.unallocated > 0
+          ? `Payment save ho gayi! ₹${saved.unallocated.toFixed(2)} on account.`
+          : "Payment save ho gayi!"
+      );
+      setPayOpen(false);
+      void refetch();
+      void loadSaleBill(sale.client_id, sale.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Payment save nahi hua");
+    } finally {
+      setSavingPay(false);
+    }
   };
 
   // ── Loading ────────────────────────────────────────────────────────────────
@@ -168,6 +294,17 @@ export default function ViewSalePage() {
   const subtotal = sale.items.reduce((s, i) => s + i.total, 0);
   const PayIcon = getPayCfg(sale.payment_mode).icon;
   const payCfg = getPayCfg(sale.payment_mode);
+  // Money state workflow/payment mode se alag — sirf allocation-backed bills se.
+  const saleMoneyBill = saleBill ?? {
+    sourceType: "sale" as const,
+    sourceId: sale.id,
+    sourceCode: sale.sale_code,
+    label: `Sale ${sale.sale_code}`,
+    billed: sale.total_amount,
+    received: 0,
+    remaining: sale.total_amount,
+    state: deriveBillPaymentState(sale.total_amount, 0),
+  };
 
   // ══════════════════════════════════════════════════════════════════════════
   return (
@@ -234,6 +371,20 @@ export default function ViewSalePage() {
 
             {/* Actions */}
             <div className="flex items-center gap-2">
+              {ALLOC_UI && (
+                <button
+                  onClick={openPayModal}
+                  disabled={!sale.client_id}
+                  title={
+                    sale.client_id
+                      ? "Is sale ke against payment record karein"
+                      : "Walk-in sale — payment ke liye client chahiye"
+                  }
+                  className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-sm font-extrabold shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+                >
+                  <IndianRupee size={14} /> Record Payment
+                </button>
+              )}
               <Link
                 href={`/direct-sales/${sale.id}/edit`}
                 className="flex items-center gap-1.5 px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-sm font-extrabold shadow-lg shadow-amber-500/20 transition-all active:scale-95"
@@ -496,6 +647,54 @@ export default function ViewSalePage() {
                   ₹{sale.total_amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                 </span>
               </div>
+              {ALLOC_UI && (
+                <>
+                  <div className="grid grid-cols-3 gap-2 border-t border-app pt-2 text-center">
+                    <div>
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                        Bill
+                      </p>
+                      <p className="text-xs font-black text-app-2">
+                        ₹
+                        {saleMoneyBill.billed.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                        Received
+                      </p>
+                      <p className="text-xs font-black text-emerald-400">
+                        ₹
+                        {saleMoneyBill.received.toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                        Remaining
+                      </p>
+                      <p className="text-xs font-black text-amber-300">
+                        ₹
+                        {Math.max(0, saleMoneyBill.remaining).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-app pt-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-2">
+                      Payment state
+                    </span>
+                    <PaymentStateBadge state={saleMoneyBill.state} />
+                  </div>
+                  {billErr && (
+                    <p className="text-[10px] font-bold text-amber-300">
+                      Bill state unavailable: {billErr}
+                    </p>
+                  )}
+                </>
+              )}
               <div className="theme-panel-2 border border-app rounded-xl px-3 py-2 mt-1">
                 <p className="text-[10px] text-muted-2 leading-relaxed italic">
                   {numberToWords(sale.total_amount)} Rupees Only
@@ -527,6 +726,164 @@ export default function ViewSalePage() {
           </p>
         </div>
       </div>
+
+      {/* ══ RECORD PAYMENT (Step C) ══ */}
+      {ALLOC_UI && payOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !savingPay) setPayOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-app bg-panel shadow-2xl">
+            <div className="flex items-center justify-between border-b border-app px-5 py-3.5 theme-panel-2">
+              <h3 className="flex items-center gap-2 text-base font-black text-white">
+                <IndianRupee size={16} className="text-emerald-400" /> Record Payment
+              </h3>
+              <button
+                onClick={() => !savingPay && setPayOpen(false)}
+                className="text-muted hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-app bg-panel-2 px-3 py-2.5">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                      Bill
+                    </p>
+                    <p className="text-xs font-black text-app-2">
+                      ₹
+                      {saleMoneyBill.billed.toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                      Received
+                    </p>
+                    <p className="text-xs font-black text-emerald-400">
+                      ₹
+                      {saleMoneyBill.received.toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-muted-2">
+                      Remaining
+                    </p>
+                    <p className="text-xs font-black text-amber-300">
+                      ₹
+                      {Math.max(0, saleMoneyBill.remaining).toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center justify-center gap-2 border-t border-app pt-2">
+                  <PaymentStateBadge state={saleMoneyBill.state} />
+                </div>
+                <p className="mt-2 text-center text-[10px] text-muted">
+                  Adjusted against Sale {sale.sale_code} · bill_no auto-linked
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full rounded-xl border border-app bg-app px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500/60"
+                    placeholder="0.00"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                    Discount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={payDiscount}
+                    onChange={(e) => setPayDiscount(e.target.value)}
+                    className="w-full rounded-xl border border-app bg-app px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500/60"
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                    Payment Date
+                  </label>
+                  <input
+                    type="date"
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full rounded-xl border border-app bg-app px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500/60 [color-scheme:light]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                    Mode
+                  </label>
+                  <select
+                    value={payMode}
+                    onChange={(e) => setPayMode(e.target.value)}
+                    className="w-full rounded-xl border border-app bg-app px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500/60"
+                  >
+                    {PAYMENT_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {mode}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                  Remarks
+                </label>
+                <input
+                  type="text"
+                  value={payRemarks}
+                  onChange={(e) => setPayRemarks(e.target.value)}
+                  placeholder="Optional..."
+                  className="w-full rounded-xl border border-app bg-app px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500/60"
+                />
+              </div>
+            </div>
+            <div className="flex gap-3 border-t border-app theme-panel-2 px-5 py-4">
+              <button
+                onClick={() => setPayOpen(false)}
+                disabled={savingPay}
+                className="flex-1 rounded-xl border border-app bg-app py-3 text-sm font-bold text-muted hover:bg-panel-2 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={savePayment}
+                disabled={savingPay}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {savingPay ? <Loader2 size={16} className="animate-spin" /> : null}
+                {savingPay ? "Saving..." : "Save Payment"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ══ WA PREVIEW (Sprint 3 #14) ══ */}
       {waPreview && (

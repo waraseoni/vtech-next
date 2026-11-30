@@ -63,6 +63,8 @@ export const BACKUP_TABLES_ORDERED: RestoreTableOrder[] = [
   { table: "job_required_parts", order: 6 },
   { table: "client_loans", order: 6 },
   { table: "client_payments", order: 6 },
+  // Step C: payment_allocations.payment_id → client_payments(id), parent pehle.
+  { table: "payment_allocations", order: 6 },
   // Step 7: Direct sales + Attendance/Advances/Salary
   { table: "direct_sales", order: 7 },
   { table: "direct_sale_items", order: 7 },
@@ -177,6 +179,8 @@ export function dedupeRowsByPk<T extends Record<string, unknown>>(
 export const GENERATED_PK_CONFLICT_KEYS: Record<string, readonly string[]> = {
   // migration 20261002_staff_duty_schedule.sql: UNIQUE (mechanic_id, effective_from)
   staff_duty_schedule: ["mechanic_id", "effective_from"],
+  // Step C: migration 20261130_payment_allocations.sql — identity PK + UNIQUE business key
+  payment_allocations: ["payment_id", "source_type", "source_id"],
 };
 
 export function restoreConflictKey(

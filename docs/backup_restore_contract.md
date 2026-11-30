@@ -5,7 +5,7 @@
 > canonical contract hai. `npm run backup:contract` isko migration DDL se compare
 > karta hai; mismatch par CI fail.
 
-Last synced: 28 Nov 2026 · Source: `supabase/migrations/*.sql`
+Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 
 ## Declared tables
 
@@ -41,6 +41,7 @@ Last synced: 28 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `mechanic_salary_history`
 - `message_list`
 - `messages`
+- `payment_allocations`
 - `payment_reminders`
 - `product_list`
 - `product_locations`
@@ -353,6 +354,16 @@ Last synced: 28 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `messages.read_at`
 - `messages.recipient_id`
 - `messages.sender_id`
+- `payment_allocations.amount`
+- `payment_allocations.created_at`
+- `payment_allocations.created_by`
+- `payment_allocations.id`
+- `payment_allocations.payment_id`
+- `payment_allocations.source_code`
+- `payment_allocations.source_id`
+- `payment_allocations.source_type`
+- `payment_allocations.updated_at`
+- `payment_allocations.updated_by`
 - `payment_reminders.amount_due`
 - `payment_reminders.channel`
 - `payment_reminders.client_id`
@@ -613,10 +624,6 @@ Last synced: 28 Nov 2026 · Source: `supabase/migrations/*.sql`
 - ✅ Removed-column policy: file me maujood par live schema se hataaye gaye columns par
   dry-run/real restore FAIL by default. Sirf explicit override (`/backup` checkbox /
   `scripts/force-restore.cjs --allow-removed-columns`) par strip hote hain.
-- ✅ Browser restore skip list (`src/lib/backupAuthRestore.ts`): 8 auth-linked tables + RLS-only
-  `ai_providers` default ON par clear/upsert/count-verify se bahar rehte hain. Inhe sirf
-  service-role **Admin Restore** se restore karna hai. Reason: 28 Nov owner restore me
-  `profiles` (6) aur `user_presence` (2) RLS/UUID mismatch se FAIL hue the.
 - ✅ Generated identity PK (`staff_duty_schedule.id`, `staff_geofence_permit.id`) backup me strip
   hota hai. Dry-run/upsert ab `restoreConflictKey()` se raw PK ki jagah business UNIQUE key
   (`staff_duty_schedule`: `mechanic_id` + `effective_from`) ya plain insert use karte hain.

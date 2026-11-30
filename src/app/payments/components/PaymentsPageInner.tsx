@@ -1,13 +1,25 @@
 "use client";
 
-import type { Client, PaymentRow } from "@/lib/server-payments";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Client, PaymentAllocationView, PaymentRow } from "@/lib/server-payments";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase } from "@/lib/supabase";
 import { CanWrite } from "@/lib/viewOnly";
 import { logActivity } from "@/lib/activity";
-import { PAYMENT_MODES } from "@/lib/payment-enums";
+import { PAYMENT_MODES, PAYMENT_TYPES } from "@/lib/payment-enums";
+import {
+  fetchAllocationBills,
+  recordPaymentWithAllocations,
+} from "@/lib/payment-allocation-client";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import {
+  validatePaymentAllocations,
+  type BillAllocationOption,
+  type PaymentAllocationDraft,
+} from "@/lib/payment-allocation";
+import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
+import AllocationChips from "@/app/components/AllocationChips";
 import {
   ChevronLeft,
   ChevronRight,
@@ -43,8 +55,12 @@ type PaymentForm = {
   amount: string;
   discount: string;
   payment_mode: string;
+  payment_type: string;
   remarks: string;
 };
+
+// Step C UI kill-switch (NEXT_PUBLIC_PAYMENT_ALLOCATIONS_UI=0 → purana flow).
+const ALLOC_UI = isPaymentAllocationUiEnabled();
 
 const istToday = todayIST();
 
@@ -55,6 +71,79 @@ const fmtDate = (date: string) =>
 const paymentCode = (id: number) => `PY-${String(id).padStart(4, "0")}`;
 const clientName = (c?: Client | null) =>
   c ? [c.firstname, c.middlename, c.lastname].filter(Boolean).join(" ").trim() : "-";
+
+/**
+ * Client-side refresh bhi server seed jaisa shape banata hai — nested relation
+ * snake_case me aati hai, chips/picker ko camelCase chahiye.
+ */
+type RawPaymentRow = PaymentRow & {
+  payment_allocations?: Array<{
+    source_type: string;
+    source_id: number;
+    source_code: string | null;
+    amount: number | string | null;
+  }>;
+  job_id?: string | null;
+  bill_no?: string | null;
+};
+
+function normalizePaymentRow(raw: RawPaymentRow): PaymentRow {
+  const allocations: PaymentAllocationView[] = (raw.payment_allocations ?? [])
+    .filter(
+      (a) =>
+        (a.source_type === "job" || a.source_type === "sale") &&
+        Number(a.source_id) > 0 &&
+        Number(a.amount) > 0
+    )
+    .map((a) => ({
+      sourceType: a.source_type as "job" | "sale",
+      sourceId: Number(a.source_id),
+      amount: Number(a.amount) || 0,
+      sourceCode: a.source_code ?? null,
+    }));
+  const net = (Number(raw.amount) || 0) + (Number(raw.discount) || 0);
+  const allocated = allocations.reduce((sum, a) => sum + a.amount, 0);
+  const legacyJobId = raw.job_id ?? null;
+  const legacyBillNo = raw.bill_no ?? null;
+  const unallocated =
+    allocations.length > 0
+      ? Math.max(0, Math.round((net - allocated) * 100) / 100)
+      : legacyJobId || legacyBillNo
+        ? 0
+        : Math.round(net * 100) / 100;
+  return {
+    id: Number(raw.id),
+    client_id: Number(raw.client_id),
+    payment_date: raw.payment_date ?? "",
+    amount: Number(raw.amount) || 0,
+    discount: raw.discount == null ? null : Number(raw.discount),
+    payment_mode: raw.payment_mode ?? "",
+    remarks: raw.remarks ?? null,
+    allocations,
+    unallocated,
+    legacyJobId,
+    legacyBillNo,
+  };
+}
+
+/** Allocation na hone par purana job_id/bill_no hi reference chip banata hai. */
+function referenceChips(p: PaymentRow): PaymentAllocationView[] {
+  if (p.allocations?.length) return p.allocations;
+  const code = p.legacyJobId || p.legacyBillNo;
+  if (!code) return [];
+  return [
+    {
+      sourceType: p.legacyJobId ? "job" : "sale",
+      sourceId: 0,
+      sourceCode: code,
+      amount: (Number(p.amount) || 0) + (Number(p.discount) || 0),
+      label: `${p.legacyJobId ? "Job #" : "Sale "}${code} (legacy)`,
+    },
+  ];
+}
+
+const chipUnallocated = (p: PaymentRow): number | undefined =>
+  (p.allocations?.length ?? 0) === 0 && (p.legacyJobId || p.legacyBillNo) ? 0 : p.unallocated;
 
 function getMonthRange(monthOffset: number, baseDate?: string) {
   const d = baseDate ? parseISTDate(baseDate) : new Date();
@@ -88,8 +177,14 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
     amount: "",
     discount: "0",
     payment_mode: "Cash",
+    payment_type: "Full",
     remarks: "",
   });
+  // Step C: create form ke liye bills + drafts (edit mode untouched).
+  const [bills, setBills] = useState<BillAllocationOption[]>([]);
+  const [allocations, setAllocations] = useState<PaymentAllocationDraft[]>([]);
+  const [billErr, setBillErr] = useState("");
+  const billFetchSeq = useRef(0);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptPayment, setReceiptPayment] = useState<PaymentRow | null>(null);
   const [itemsPerPage, setItemsPerPage] = useState(25);
@@ -116,7 +211,7 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
           .order("firstname"),
         supabase
           .from("client_payments")
-          .select("*")
+          .select("*, payment_allocations(source_type, source_id, source_code, amount)")
           .order("payment_date", { ascending: false })
           .order("id", { ascending: false })
           .limit(1000),
@@ -124,12 +219,34 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       if (cErr) throw cErr;
       if (pErr) throw pErr;
       setClients((cData || []) as Client[]);
-      setPayments((pData || []) as PaymentRow[]);
+      setPayments(((pData || []) as RawPaymentRow[]).map(normalizePaymentRow));
     } catch (e) {
       console.error(e);
       setErr("Data load failed");
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const resetAllocationUi = useCallback(() => {
+    billFetchSeq.current += 1;
+    setBills([]);
+    setAllocations([]);
+    setBillErr("");
+  }, []);
+
+  // Client select ke baad hi bills fetch — read-only API, errors non-blocking.
+  const loadBills = useCallback(async (clientId: number) => {
+    const seq = ++billFetchSeq.current;
+    try {
+      const list = await fetchAllocationBills(clientId);
+      if (seq !== billFetchSeq.current) return;
+      setBills(list);
+      setBillErr("");
+    } catch (e) {
+      if (seq !== billFetchSeq.current) return;
+      setBills([]);
+      setBillErr(e instanceof Error ? e.message : "Bills load nahi ho paye");
     }
   }, []);
 
@@ -186,8 +303,10 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       amount: "",
       discount: "0",
       payment_mode: "Cash",
+      payment_type: "Full",
       remarks: "",
     });
+    resetAllocationUi();
     setModalOpen(true);
   };
   const openEdit = (p: PaymentRow) => {
@@ -198,8 +317,11 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       amount: String(p.amount),
       discount: String(p.discount || 0),
       payment_mode: p.payment_mode || "Cash",
+      payment_type: "Full",
       remarks: p.remarks || "",
     });
+    // Edit me allocations touch nahi karte — unlink/reconcile admin-only API.
+    resetAllocationUi();
     setModalOpen(true);
   };
   const closeModal = () => {
@@ -212,8 +334,10 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       amount: "",
       discount: "0",
       payment_mode: "Cash",
+      payment_type: "Full",
       remarks: "",
     });
+    resetAllocationUi();
   };
 
   const handleExportCSV = () => {
@@ -240,37 +364,74 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
     }
     setSaving(true);
     try {
-      const payload = {
-        client_id: cid,
-        payment_date: form.payment_date,
-        amount: amt,
-        discount: Number(form.discount) || 0,
-        payment_mode: form.payment_mode,
-        remarks: form.remarks.trim() || null,
-      };
-      const { data: saved, error } = form.id
-        ? await supabase
-            .from("client_payments")
-            .update(payload)
-            .eq("id", form.id)
-            .select("id")
-            .single()
-        : await supabase.from("client_payments").insert(payload).select("id").single();
-      if (error) throw error;
+      const disc = Number(form.discount) || 0;
+      const remarks = form.remarks.trim() || null;
+      let savedId: number | undefined = form.id ?? undefined;
 
-      // STEP B: global payments page se bhi audit (pehle yahan koi log nahi tha).
-      void logActivity(
-        form.id ? "Updated Payment" : "Added Payment",
-        "Clients",
-        saved?.id ?? form.id ?? undefined,
-        `Client #${cid} | ₹${amt} (${form.payment_mode}) | ${form.remarks.trim() || "no remarks"}`
-      );
-      toast.success(form.id ? "Updated" : "Saved");
+      if (!form.id && ALLOC_UI) {
+        // Step C: naya payment client + server validation ke baad atomic RPC se.
+        const net = Math.round((amt + disc) * 100) / 100;
+        const checked = validatePaymentAllocations(allocations, net);
+        if (!checked.ok) {
+          toast.error(checked.errors.join(" "));
+          setSaving(false);
+          return;
+        }
+        const saved = await recordPaymentWithAllocations({
+          clientId: cid,
+          amount: amt,
+          discount: disc,
+          paymentDate: form.payment_date,
+          paymentMode: form.payment_mode,
+          paymentType: form.payment_type,
+          remarks,
+          allocations: checked.allocations,
+        });
+        savedId = saved.paymentId;
+        void logActivity(
+          "Added Payment",
+          "Clients",
+          savedId,
+          `Client #${cid} | ₹${amt} (${form.payment_mode}) | ${form.remarks.trim() || "no remarks"} | allocated ₹${checked.allocated} | on account ₹${checked.unallocated}`
+        );
+        toast.success(
+          saved.unallocated > 0 ? `Saved · ₹${saved.unallocated.toFixed(2)} on account` : "Saved"
+        );
+      } else {
+        // Edit / kill-switch OFF — purana direct write bilkul waisa hi.
+        const payload = {
+          client_id: cid,
+          payment_date: form.payment_date,
+          amount: amt,
+          discount: disc,
+          payment_mode: form.payment_mode,
+          remarks,
+        };
+        const { data: saved, error } = form.id
+          ? await supabase
+              .from("client_payments")
+              .update(payload)
+              .eq("id", form.id)
+              .select("id")
+              .single()
+          : await supabase.from("client_payments").insert(payload).select("id").single();
+        if (error) throw error;
+        savedId = saved?.id ?? form.id ?? undefined;
+
+        // STEP B: global payments page se bhi audit (pehle yahan koi log nahi tha).
+        void logActivity(
+          form.id ? "Updated Payment" : "Added Payment",
+          "Clients",
+          savedId,
+          `Client #${cid} | ₹${amt} (${form.payment_mode}) | ${form.remarks.trim() || "no remarks"}`
+        );
+        toast.success(form.id ? "Updated" : "Saved");
+      }
       closeModal();
       await loadData();
     } catch (e) {
       console.error(e);
-      toast.error("Save failed");
+      toast.error(e instanceof Error ? e.message : "Save failed");
     } finally {
       setSaving(false);
     }
@@ -602,6 +763,20 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     </span>
                   ),
                 },
+                ...(ALLOC_UI
+                  ? [
+                      {
+                        key: "allocations",
+                        header: "Reference / Allocation",
+                        render: (p: PaymentRow) => (
+                          <AllocationChips
+                            allocations={referenceChips(p)}
+                            unallocated={chipUnallocated(p)}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
                 {
                   key: "actions",
                   header: "Action",
@@ -669,6 +844,17 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                   </div>
                   {p.remarks && (
                     <div className="text-xs text-muted mb-3 bg-app rounded-lg p-2">{p.remarks}</div>
+                  )}
+                  {ALLOC_UI && (
+                    <div className="mb-3 rounded-lg bg-app p-2">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-muted-2 mb-1">
+                        Reference / Allocation
+                      </p>
+                      <AllocationChips
+                        allocations={referenceChips(p)}
+                        unallocated={chipUnallocated(p)}
+                      />
+                    </div>
                   )}
                   <div className="flex gap-2">
                     <button
@@ -781,7 +967,11 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     label: clientName(c),
                     sub: c.contact || undefined,
                   }))}
-                  onSelect={(v) => setForm((p) => ({ ...p, client_id: v }))}
+                  onSelect={(v) => {
+                    setForm((p) => ({ ...p, client_id: v }));
+                    resetAllocationUi();
+                    if (ALLOC_UI && v) void loadBills(Number(v));
+                  }}
                   placeholder="Select client..."
                   renderSelected={(opt) => (
                     <div className="min-w-0">
@@ -820,6 +1010,24 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                   </select>
                 </div>
               </div>
+              {ALLOC_UI && !form.id && (
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+                    Payment Type
+                  </label>
+                  <select
+                    value={form.payment_type}
+                    onChange={(e) => setForm((p) => ({ ...p, payment_type: e.target.value }))}
+                    className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60"
+                  >
+                    {PAYMENT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
@@ -848,6 +1056,22 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                   />
                 </div>
               </div>
+              {ALLOC_UI && !form.id && (
+                <div className="rounded-xl border border-app bg-panel-2 p-3">
+                  <PaymentAllocationPicker
+                    bills={bills}
+                    netAmount={(Number(form.amount) || 0) + (Number(form.discount) || 0)}
+                    value={allocations}
+                    onChange={setAllocations}
+                    disabled={saving}
+                  />
+                  {billErr && (
+                    <p className="mt-2 text-[10px] font-bold text-amber-300">
+                      Bill state unavailable: {billErr}
+                    </p>
+                  )}
+                </div>
+              )}
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
                   Remarks
@@ -976,6 +1200,19 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     </tr>
                   </tfoot>
                 </table>
+                {ALLOC_UI &&
+                  ((receiptPayment.allocations?.length ?? 0) > 0 ||
+                    !!receiptPayment.unallocated) && (
+                    <div className="mt-4 rounded-xl border border-app-2 bg-slate-50 px-3 py-2">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-muted mb-1">
+                        Allocation breakdown
+                      </p>
+                      <AllocationChips
+                        allocations={referenceChips(receiptPayment)}
+                        unallocated={chipUnallocated(receiptPayment)}
+                      />
+                    </div>
+                  )}
                 {receiptPayment.remarks && (
                   <div className="mt-4 rounded-xl border border-app-2 bg-slate-50 px-3 py-2 text-xs text-muted">
                     <strong>Remarks:</strong> {receiptPayment.remarks}

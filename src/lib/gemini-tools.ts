@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { todayIST } from "./dateUtils";
 import { pageAll } from "./fetch-all";
 import { buildDueMaps, balanceFromMaps } from "./client-due";
+import { deriveBillPaymentState } from "./payment-allocation";
 import { logger } from "@/lib/logger";
 
 type ToolParam = {
@@ -22,6 +23,7 @@ type AiTool = {
 };
 
 type JobRow = {
+  /** Canonical transaction_list.id — payment_allocations.source_id isse reference karta hai. */
   id?: number;
   job_id: number | string;
   code?: string | null;
@@ -35,6 +37,9 @@ type JobRow = {
   date_created: string;
   actual_client_name?: string;
   status_label?: string;
+  /** Informational derived fields — payment_state kabhi filter/search key nahi hai. */
+  payment_allocated?: number;
+  payment_state?: "unpaid" | "partial" | "paid" | "advance";
 };
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -51,10 +56,65 @@ const STATUS_MAP: Record<number, string> = {
   0: "Pending",
   1: "On-Progress",
   2: "Done",
-  3: "Paid",
+  // Status 3 manual workflow status hai — bill-paid ka matlab nahi.
+  3: "Paid (manual)",
   4: "Cancelled",
   5: "Delivered",
 };
+
+type AllocationRow = {
+  source_id?: number | string | null;
+  source_type?: string | null;
+  amount?: number | string | null;
+};
+
+/**
+ * Child-side read: payment_allocations.source_id → canonical transaction_list.id.
+ * source_id par FK nahi hai, isliye ye sirf explicit id-list se join hota hai —
+ * payment_state ko kabhi free-text `.or()` clause me nahi daalte.
+ */
+async function loadJobAllocationTotals(
+  jobIds: Array<number | string | null | undefined>
+): Promise<Map<number, number>> {
+  const ids = [...new Set(jobIds.map(Number).filter((id) => Number.isFinite(id) && id > 0))];
+  const totals = new Map<number, number>();
+  if (!ids.length) return totals;
+
+  const { data } = await supabase
+    .from("payment_allocations")
+    .select("payment_id, source_type, source_id, source_code, amount")
+    .eq("source_type", "job")
+    .in("source_id", ids);
+
+  (data || []).forEach((row) => {
+    const allocation = row as AllocationRow;
+    if (allocation.source_type !== "job") return;
+    const id = Number(allocation.source_id);
+    if (!Number.isFinite(id)) return;
+    totals.set(id, (totals.get(id) || 0) + (Number(allocation.amount) || 0));
+  });
+  return totals;
+}
+
+/**
+ * Sirf informational enrichment. Bill amount vs allocated amount se derived
+ * payment_state; job status (khaas kar 3) se nahi. Koi write action nahi.
+ */
+function attachJobPaymentState<T extends object>(
+  jobs: T[],
+  totals: Map<number, number>
+): T[] {
+  for (const job of jobs) {
+    const row = job as Record<string, unknown>;
+    const allocated = totals.get(Number(row.id)) || 0;
+    row.payment_allocated = Math.round(allocated * 100) / 100;
+    row.payment_state = deriveBillPaymentState(Number(row.amount) || 0, allocated);
+    if (Number(row.status) === 3 && allocated <= 0) {
+      row.status_label = "Paid (legacy/manual)";
+    }
+  }
+  return jobs;
+}
 
 export type AiRole = "admin" | "staff";
 
@@ -81,7 +141,7 @@ BUSINESS FACTS:
 - Money: all amounts in Indian Rupees. Always format with ₹ and Indian numbering (en-IN, e.g. ₹1,20,000).
 
 WORKFLOW & DATA MODEL:
-- Repair jobs live in transaction_list; client_name column stores the client id. Status: 0=Pending (kaam shuru nahi), 1=On-Progress (kaam chal raha), 2=Done (kaam pura), 3=Paid (bill chuka), 4=Cancelled, 5=Delivered (item mil gaya).
+- Repair jobs live in transaction_list; client_name column stores the client id. Status: 0=Pending (kaam shuru nahi), 1=On-Progress (kaam chal raha), 2=Done (kaam pura), 3=Paid (MANUAL workflow status — bill paid nahi samjho), 4=Cancelled, 5=Delivered (item mil gaya). Job ka canonical id transaction_list.id hai (job_id display number hai, allocation source_id canonical id se hota hai).
 - Job grand total = services (price) + products (qty × price). Job code = YYYYMMDD+daily sequence; job_id = global number. Column brand_job_no (sirf single/multi brand mode, e.g. KMK#004) bhi job_id ki tarah searchable hai — use get_job_details_by_id with that number.
 - Brand filter: /jobs?brand=<brand_id> ek brand ke SAARE kaam dikhata hai (autonomous me brand optional hai; single/multi me required). Legacy bina brand wale jobs ke liye /jobs?brand=untagged. Jab user pooche "brand X ke saare kaam", to get_recent_jobs ko brand param do (id/name/code ya 'untagged'), aur jawab me filtered list ka link bana do.
 - Revenue (repairs) = job amounts for Delivered (status 5) jobs, counted by date_completed. Cash In = client payments + walk-in direct sales.
@@ -89,6 +149,14 @@ WORKFLOW & DATA MODEL:
 - Stock: available = inventory quantities − items used in active jobs − direct sale items. Thresholds: ≤0 Out of Stock, ≤5 Low, else In stock. alert_quantity = reorder point.
 - Mechanic commission: job-level mechanic_commission_amount (auto = commission_percent % of services total).
 - Payment modes (DB enum): Cash, UPI, NEFT, Cheque, Bank Transfer, PhonePe/GPay. Payment types: Full, Partial, Advance, On Account. A payment settles amount + discount (net credit = amount + discount). Add-payment screen can reference a job (job_id), a sale (bill_no = sale_code) or an active loan (loan_id); no reference means On account. "Credit Card", "Online", "Card", "Bank" aur "Loan EMI" valid DB values nahi hain.
+
+PAYMENT ALLOCATIONS & DERIVED STATE (Step C):
+- client_payments = cash event (paisa aaya); payment_allocations = bill adjustment (wo paisa kis job/sale bill se adjust hua). Ek hi payment ke multiple allocation rows ho sakte hain; allocation amount cash inflow dobara nahi ginti.
+- Phase 1 me allocation source_type sirf 'job' ya 'sale' hota hai. source_type='job' ke liye source_id = canonical transaction_list.id aur source_code snapshot = job_id; source_type='sale' ke liye source_id = direct_sales.id aur source_code snapshot = sale_code. Loan payments payment_allocations me nahi aate — wo collect-emi (loan_id) me rehte hain; loan ko allocation source mat banao.
+- payment_state payment_allocations se derived hai, job status se nahi: unpaid (allocated = 0), partial (0 < allocated < billed), paid (abs(allocated - billed) <= 0.01), advance (overpay / allocated > billed), on_account (payment ke saath koi allocation nahi). Paid compare me ₹0.01 (1 paisa) tolerance hai. payment_state sirf informational display/filter concept hai — koi searchable identifier nahi hai, status filter ya free-text search key nahi hai.
+- Status 3 = MANUAL workflow status; isse bill paid mat samjho. Legacy job jiska status=3 ho par koi allocation nahi hai, uska label "Paid (legacy/manual)" hai. AI read-only hai: existing allocations reconcile sirf Admin+developer (Admin + developer only) kar sakte hain; staff sirf naye payment ke saath allocations bana sakta hai. AI ke paas koi allocation/reconcile/write tool nahi hai.
+- Under-allocation ka matlab On account/Advance hai (payment ka kuch/aura hissa bill se adjust nahi hua). Over-allocation API/RPC block karte hain — AI over-allocate nahi kare ya suggest nahi kare.
+- Completed count = status in (2,3,5); billed/revenue = status=5 only (date_completed). Purana/stale note "paid + not delivered 7+ din" ab fallback context hai — jab applicable ho to 2 days ka existing fallback use karo, 7 din ka naya rule nahi.
 - Attendance: status 1 = Present, 3 = Half Day (<6 hours work). Salary = full days × daily_salary + half days × (daily_salary/2).
 - GST on bills: CGST 9% + SGST 9% = 18%.
 - Backup/restore: /backup se 4.0 JSON backup hota hai. Browser "Restore Now" 8 auth-linked tables (profiles, stock_counts, stock_adjustments, messages, push_subscriptions, user_presence, staff_geofence_permit, user_passkeys) aur RLS-only ai_providers ko default skip karta hai — inhe service-role "Admin Restore" se hi restore karein. Purane 3.x/2.x files warning ke saath padhte hain; removed-column default FAIL hai, sirf explicit override se strip hota hai. Generated identity PK (staff_duty_schedule.id, staff_geofence_permit.id) backup me nahi hota — dry-run aur upsert uski jagah business UNIQUE key (staff_duty_schedule: mechanic_id+effective_from) ya plain insert use karte hain; "PK missing" error generated column ke liye galat hai.
@@ -155,7 +223,7 @@ export const geminiTools: AiTool[] = [
   {
     name: "get_recent_jobs",
     description:
-      "Fetches the most recent jobs/transactions. Can filter by status (0=Pending, 1=In Progress, 2=Done, 3=Paid, 4=Cancelled, 5=Delivered) and by brand — use the brand filter when asked for all work of one brand (e.g. Komaki/KMK) or for legacy untagged jobs.",
+      "Fetches the most recent jobs/transactions with canonical id and informational derived payment_state. Can filter by status (0=Pending, 1=In Progress, 2=Done, 3=Paid (manual workflow status, NOT bill paid), 4=Cancelled, 5=Delivered) and by brand — use the brand filter when asked for all work of one brand (e.g. Komaki/KMK) or for legacy untagged jobs. payment_state (unpaid/partial/paid/advance/on_account) is derived from payment_allocations by source_id=transaction_list.id, never from job status; it is not a searchable identifier.",
     parameters: {
       type: "object",
       properties: {
@@ -165,7 +233,8 @@ export const geminiTools: AiTool[] = [
         },
         status: {
           type: "integer",
-          description: "Optional job status to filter by (0-5).",
+          description:
+            "Optional job status to filter by (0-5); 3 is a MANUAL workflow status, not bill paid. payment_state is derived from allocations and cannot be filtered here.",
         },
         brand: {
           type: "string",
@@ -179,7 +248,7 @@ export const geminiTools: AiTool[] = [
   {
     name: "get_job_statistics",
     description:
-      "Returns statistics about service/repair jobs within a date range. For a single day, use same date for both start and end.",
+      "Returns statistics about service/repair jobs within a date range. For a single day, use same date for both start and end. Completed count = status in (2,3,5); billed/revenue = status 5 only. Derived payment_state from payment_allocations is informational only, not a search/filter key.",
     parameters: {
       type: "object",
       properties: {
@@ -222,14 +291,14 @@ export const geminiTools: AiTool[] = [
   {
     name: "get_job_details_by_id",
     description:
-      "Searches the database for a specific job/transaction by Job ID, brand number (KMK#004), repair code, serial number, item or keyword and returns full details including status, client name, item, fault and amount.",
+      "Searches the database for a specific job/transaction by Job ID, brand number (KMK#004), repair code, serial number, item or keyword and returns full details including canonical id, status, client name, item, fault, amount and informational payment_state (derived from payment_allocations using source_id=transaction_list.id, never from status 3 which is manual). payment_state is not a searchable identifier.",
     parameters: {
       type: "object",
       properties: {
         job_id: {
           type: "string",
           description:
-            "Job identifier: exact global Job ID (e.g. '28105'), brand number (e.g. 'KMK#004'), repair code, serial number or a short search keyword.",
+            "Job identifier: exact global Job ID (e.g. '28105'), brand number (e.g. 'KMK#004'), repair code, serial number or a short search keyword. Search never uses payment_state; returned payment_allocations/source_id data is informational only.",
         },
       },
       required: ["job_id"],
@@ -398,7 +467,7 @@ export async function executeGeminiTool(
       let query = supabase
         .from("transaction_list")
         .select(
-          "job_id, brand_job_no, brand_id, client_name, item, fault, status, amount, date_created"
+          "id, job_id, brand_job_no, brand_id, client_name, item, fault, status, amount, date_created"
         )
         .eq("del_status", 0)
         .order("date_created", { ascending: false })
@@ -459,7 +528,15 @@ export async function executeGeminiTool(
         job.status_label = STATUS_MAP[job.status] || "Unknown";
       }
 
-      return { recent_jobs: jobs };
+      // derived payment_state: allocations child-side, source_id = canonical id.
+      const totals = await loadJobAllocationTotals(jobs.map((j) => j.id));
+      attachJobPaymentState(jobs as unknown as Array<Record<string, unknown>>, totals);
+
+      return {
+        recent_jobs: jobs,
+        payment_state_note:
+          "payment_state is derived from payment_allocations (source_id=transaction_list.id), not from status; informational only.",
+      };
     }
 
     if (name === "get_job_statistics") {
@@ -483,7 +560,7 @@ export async function executeGeminiTool(
       // Revenue calculation - filter by completion date (status 5 ONLY for Ledger revenue)
       let revQuery = supabase
         .from("transaction_list")
-        .select("amount, status, date_completed, date_updated")
+        .select("id, amount, status, date_completed, date_updated")
         .eq("status", 5)
         .eq("del_status", 0);
 
@@ -721,7 +798,7 @@ export async function executeGeminiTool(
           .join(",");
         const { data: jobsObj } = await supabase
           .from("transaction_list")
-          .select("job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
+          .select("id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
           .eq("del_status", 0)
           .or(ors)
           .order("date_created", { ascending: false })
@@ -730,9 +807,14 @@ export async function executeGeminiTool(
         if (!jobsObj || jobsObj.length === 0) {
           return { result: `No customer or jobs found matching the name '${customerName}'` };
         }
+        const fallbackTotals = await loadJobAllocationTotals(
+          (jobsObj || []).map((j) => (j as { id?: number }).id)
+        );
+        attachJobPaymentState(jobsObj as Array<Record<string, unknown>>, fallbackTotals);
         return {
           result: `Customer not found in client list, but found these recent jobs matching '${customerName}'`,
           recent_jobs: jobsObj,
+          payment_state_note: "Derived from payment_allocations, not job status; informational only.",
         };
       }
 
@@ -743,7 +825,7 @@ export async function executeGeminiTool(
         const ids = customers.map((c) => c.id);
         const { data: jobs } = await supabase
           .from("transaction_list")
-          .select("job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
+          .select("id, job_id, brand_job_no, client_name, item, fault, status, amount, date_created")
           .eq("del_status", 0)
           .in("client_name", ids)
           .order("date_created", { ascending: false });
@@ -753,6 +835,11 @@ export async function executeGeminiTool(
           (byClient[j.client_name] = byClient[j.client_name] || []).push(j);
         });
 
+        const allRecentJobs = Object.values(byClient).flat() as Array<Record<string, unknown>>;
+        const customerTotals = await loadJobAllocationTotals(
+          allRecentJobs.map((j) => j.id as number)
+        );
+        attachJobPaymentState(allRecentJobs, customerTotals);
         customerDetails = customers.map((cust) => ({
           customer_info: cust,
           recent_jobs: (byClient[String(cust.id)] || []).slice(0, 5),
@@ -835,6 +922,10 @@ export async function executeGeminiTool(
         job.status_label = STATUS_MAP[job.status] || "Unknown";
       }
 
+      // `*` me canonical id already hai — allocations sirf source_id (transaction_list.id) se child-side query.
+      const detailTotals = await loadJobAllocationTotals(jobRows.map((j) => j.id));
+      attachJobPaymentState(jobRows as unknown as Array<Record<string, unknown>>, detailTotals);
+
       if (isNumeric || isBrandNo) {
         const exact =
           jobs.find((j) =>
@@ -842,9 +933,15 @@ export async function executeGeminiTool(
               ? String((j as JobRow).job_id) === term
               : String((j as JobRow).brand_job_no || "").toLowerCase() === term.toLowerCase()
           ) || jobs[0];
-        return { job_details: exact };
+        return {
+          job_details: exact,
+          payment_state_note: "Derived from payment_allocations (source_id=canonical id), not status.",
+        };
       }
-      return { matching_jobs: jobs };
+      return {
+        matching_jobs: jobs,
+        payment_state_note: "Derived from payment_allocations (source_id=canonical id), not status.",
+      };
     }
 
     if (name === "get_business_alerts") {
@@ -885,16 +982,23 @@ export async function executeGeminiTool(
       const { data: pendJobs } = await pageAll(
         supabase
           .from("transaction_list")
-          .select("job_id, item, status, date_created")
+          .select("id, job_id, item, status, amount, date_created")
           .in("status", [0, 1])
           .eq("del_status", 0)
           .order("date_created", { ascending: true })
+      );
+      const pendingTotals = await loadJobAllocationTotals(
+        (pendJobs || []).map((j) => (j as { id?: number }).id)
       );
       const pending = (pendJobs || [])
         .map((j) => ({
           job_id: j.job_id,
           item: j.item,
           status_label: STATUS_MAP[j.status] || "Unknown",
+          payment_state: deriveBillPaymentState(
+            Number(j.amount) || 0,
+            pendingTotals.get(Number(j.id)) || 0
+          ),
           days_pending: Math.max(
             0,
             Math.floor((Date.now() - new Date(j.date_created).getTime()) / 86400000)
@@ -927,7 +1031,7 @@ export async function executeGeminiTool(
           pageAll(
             supabase
               .from("transaction_list")
-              .select("client_name, amount")
+              .select("id, client_name, amount")
               .eq("del_status", 0)
               .eq("status", 5)
               .in("client_name", ids.map(String))
@@ -1009,7 +1113,7 @@ export async function executeGeminiTool(
           pageAll(
             supabase
               .from("transaction_list")
-              .select("client_name, amount")
+              .select("id, client_name, amount")
               .eq("del_status", 0)
               .eq("status", 5)
           ),
@@ -1161,7 +1265,7 @@ export async function executeGeminiTool(
         pageAll(
           supabase
             .from("transaction_list")
-            .select("client_name, amount")
+            .select("id, client_name, amount")
             .eq("del_status", 0)
             .eq("status", 5)
         ),
@@ -1370,7 +1474,7 @@ async function buildLiveContext(role: AiRole): Promise<string> {
     pageAll(
       supabase
         .from("transaction_list")
-        .select("job_id, client_name, item, status, amount, date_created, date_completed")
+        .select("id, job_id, client_name, item, status, amount, date_created, date_completed")
         .eq("del_status", 0)
     ),
     pageAll(supabase.from("inventory_list").select("product_id, quantity")),
@@ -1417,6 +1521,22 @@ async function buildLiveContext(role: AiRole): Promise<string> {
     pending.length
       ? `- Pending jobs: ${pending.length} (oldest: "${pending[0].item}" #${pending[0].job_id} from ${String(pending[0].date_created).slice(0, 10)})`
       : "- Pending jobs: 0"
+  );
+
+  // 2b. Derived payment state — allocations child-side by canonical source_id.
+  // Status 3 is manual; never treat it as bill paid. Informational only.
+  const stateJobs = jobs.filter((j) => j.status === 5).slice(0, 200);
+  const stateTotals = await loadJobAllocationTotals(stateJobs.map((j) => j.id));
+  const stateCounts = { unpaid: 0, partial: 0, paid: 0, advance: 0 };
+  stateJobs.forEach((j) => {
+    const state = deriveBillPaymentState(
+      Number(j.amount) || 0,
+      stateTotals.get(Number(j.id)) || 0
+    );
+    stateCounts[state]++;
+  });
+  lines.push(
+    `- Payment state (derived from payment_allocations/source_id, not job status; last ${stateJobs.length} delivered): paid ${stateCounts.paid}, partial ${stateCounts.partial}, advance ${stateCounts.advance}, unpaid ${stateCounts.unpaid}`
   );
 
   // 3. Top 5 clients by outstanding balance (shared balance formula)

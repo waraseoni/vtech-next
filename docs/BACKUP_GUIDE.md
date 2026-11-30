@@ -15,7 +15,7 @@
 > nahi); count mismatch ab error toast me dikhta hai, "100% verified" nahi.
 
 > ✅ **Live proof (28 Nov 2026, `.env.local` test DB):** fresh `4.0` backup se browser
-> `Restore Now` chalaya — **42 rows 100% restored + count verified**, 60 tables ka total
+> `Restore Now` chalaya — **42 rows 100% restored + count verified**, 61 tables ka total
 > `108 → 108` (0 diff), 48/48 sequence reset `200`, `peek_next_job_id() = 28107`.
 > Auth-linked 8 tables aur RLS-only `ai_providers` is round-trip me untouched rahe.
 > Production/staging drill abhi owner approval ke baad hi chalana hai.
@@ -33,7 +33,7 @@
 ## 1. पहले ये समझें (सिस्टम कैसा है)
 
 - मुख्य डेटाबेस **Supabase (PostgreSQL)** पर है — project ref: `rklyznlrcrysdpksltxm`.
-- कुल **~60 tables** (`docs/backup_restore_contract.md` canonical), लगभग **10,000+ rows** (JSON full backup ~3.4 MB).
+- कुल **~61 tables** (`docs/backup_restore_contract.md` canonical), लगभग **10,000+ rows** (JSON full backup ~3.4 MB).
 - अगर Data में गड़बड़ हो जाए तो हमारे पास **कई fail-safe लेयर** हैं:
   1. **Full JSON backup** (डेटाबेस की पूरी कॉपी) — browser से या server/CLI से.
   2. **Cloud copy** — Supabase Storage के private bucket `backups` में ऑटो-अपलोड.

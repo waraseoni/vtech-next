@@ -63,6 +63,19 @@ import { logger } from "@/lib/logger";
 import { toast } from "@/lib/toast";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { useImageUpload } from "@/lib/useImageUpload";
+import {
+  fetchAllocationBills,
+  recordPaymentWithAllocations,
+} from "@/lib/payment-allocation-client";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import {
+  deriveBillPaymentState,
+  validatePaymentAllocations,
+  type BillAllocationOption,
+  type PaymentAllocationDraft,
+} from "@/lib/payment-allocation";
+import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
+import PaymentStateBadge from "@/app/components/PaymentStateBadge";
 
 // ─── IST HELPERS ─────────────────────────────────────────────────────────────
 // Legacy PHP/MariaDB activity logs predate the Next.js handover (Aug 15, 2026)
@@ -224,6 +237,9 @@ const FIRM = {
   address: "Jabalpur",
   owner: "Vikram Jain",
 };
+
+// Step C UI kill-switch: OFF par purana direct job_id write hi chalega.
+const ALLOC_UI = isPaymentAllocationUiEnabled();
 
 // Job status → WhatsApp template key (PHP: pending=0, repairing=1, ready=2, delivered=3/5, cancelled=4)
 const STATUS_WA_KEY: Record<number, string> = {
@@ -462,6 +478,12 @@ export default function JobDetailsPage() {
   const [payDate, setPayDate] = useState(todayISTStr());
   const [payRemarks, setPayRemarks] = useState("");
   const [savingPay, setSavingPay] = useState(false);
+  // Step C: is job ka allocation-backed bill + payment draft.
+  const [allocBills, setAllocBills] = useState<BillAllocationOption[]>([]);
+  const [billErr, setBillErr] = useState("");
+  const [payAllocations, setPayAllocations] = useState<PaymentAllocationDraft[]>([]);
+  const [allocTouched, setAllocTouched] = useState(false);
+  const billFetchSeq = useRef(0);
 
   // ── ACTIVITY LOG ────────────────────────────────────────────────────────────
   // Fetches activity history for this job from BOTH modules:
@@ -578,6 +600,59 @@ export default function JobDetailsPage() {
     setDeliveryTime(fmtTimeHM(snap.job.date_completed));
   }, [snap]);
 
+  // Step C: client ke bills (allocation-backed). Error non-blocking — purana
+  // payment flow / job bill fallback chalte rehte hain.
+  const loadAllocationBills = useCallback(async (clientId: number) => {
+    const seq = ++billFetchSeq.current;
+    try {
+      const list = await fetchAllocationBills(clientId);
+      if (seq !== billFetchSeq.current) return;
+      setAllocBills(list);
+      setBillErr("");
+    } catch (err) {
+      if (seq !== billFetchSeq.current) return;
+      setAllocBills([]);
+      setBillErr(err instanceof Error ? err.message : "Bills load nahi ho paye");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ALLOC_UI || !client?.id) {
+      setAllocBills([]);
+      setBillErr("");
+      return;
+    }
+    void loadAllocationBills(client.id);
+  }, [client?.id, loadAllocationBills]);
+
+  const netPay = Math.max(
+    0,
+    Math.round(((parseFloat(payAmount) || 0) + (parseFloat(payDiscount) || 0)) * 100) / 100
+  );
+  const thisJobBill =
+    allocBills.find((b) => b.sourceType === "job" && b.sourceId === job?.id) ?? null;
+
+  // Amount type karte hi is job ke liye draft prefill — user ne chhuya to dubara
+  // nahi badalte (manual split/amount safe).
+  useEffect(() => {
+    if (!ALLOC_UI || !showPayModal || allocTouched || !job || netPay <= 0) return;
+    const remaining = thisJobBill ? Math.max(0, thisJobBill.remaining) : Math.max(0, job.amount);
+    const amount = Math.min(netPay, remaining);
+    setPayAllocations(
+      amount > 0
+        ? [
+            {
+              sourceType: "job",
+              sourceId: job.id,
+              amount,
+              sourceCode: job.job_id,
+              label: `Job #${job.job_id}`,
+            },
+          ]
+        : []
+    );
+  }, [showPayModal, allocTouched, netPay, job, thisJobBill]);
+
   // Job/ya status badla -> activity timeline refresh.
   useEffect(() => {
     if (job) loadActivity(job);
@@ -687,6 +762,13 @@ export default function JobDetailsPage() {
   };
 
   // ── ADD PAYMENT ────────────────────────────────────────────────────────────
+  const openPayModal = () => {
+    setPayAllocations([]);
+    setAllocTouched(false);
+    setShowPayModal(true);
+    if (ALLOC_UI && client?.id) void loadAllocationBills(client.id);
+  };
+
   const handleAddPayment = async () => {
     if (!client || !job) return;
     const amt = parseFloat(payAmount);
@@ -696,27 +778,53 @@ export default function JobDetailsPage() {
       return;
     }
     setSavingPay(true);
-    const { error } = await supabase.from("client_payments").insert({
-      client_id: client.id,
-      job_id: job.job_id,
-      amount: amt,
-      discount: disc,
-      payment_mode: payMode,
-      payment_type: payType,
-      bill_no: payBillNo.trim() || null,
-      remarks: payRemarks.trim() || null,
-      payment_date: payDate || `${todayISTStr()}T00:00:00+05:30`,
-    });
-    if (error) {
-      toast.error("Payment save nahi hua: " + error.message);
-    } else {
+    try {
+      if (ALLOC_UI) {
+        // RPC is job allocation se legacy `job_id` bhi apne aap bhar deta hai.
+        const checked = validatePaymentAllocations(payAllocations, netPay);
+        if (!checked.ok) {
+          toast.error(checked.errors.join(" "));
+          setSavingPay(false);
+          return;
+        }
+        const saved = await recordPaymentWithAllocations({
+          clientId: client.id,
+          amount: amt,
+          discount: disc,
+          paymentDate: payDate || todayISTStr(),
+          paymentMode: payMode,
+          paymentType: payType,
+          remarks: payRemarks.trim() || null,
+          allocations: checked.allocations,
+        });
+        if (saved.unallocated > 0) {
+          toast.success(`Payment save ho gayi! ₹${saved.unallocated.toFixed(2)} on account.`);
+        } else {
+          toast.success("Payment save ho gayi!");
+        }
+      } else {
+        // Kill-switch OFF: purana direct write (job_id ke saath).
+        const { error } = await supabase.from("client_payments").insert({
+          client_id: client.id,
+          job_id: job.job_id,
+          amount: amt,
+          discount: disc,
+          payment_mode: payMode,
+          payment_type: payType,
+          bill_no: payBillNo.trim() || null,
+          remarks: payRemarks.trim() || null,
+          payment_date: payDate || `${todayISTStr()}T00:00:00+05:30`,
+        });
+        if (error) throw new Error(error.message);
+        toast.success("Payment save ho gayi!");
+      }
+
       void logActivity(
         "Added Job Payment",
         "Jobs",
         job.job_id,
         `Job #${job.job_id} | ₹${amt} (${payMode}, ${payType}) | Client: ${client.firstname} ${client.lastname}`
       );
-      toast.success("Payment save ho gayi!");
       setShowPayModal(false);
       setPayAmount("");
       setPayDiscount("0");
@@ -724,9 +832,15 @@ export default function JobDetailsPage() {
       setPayBillNo("");
       setPayType("Full");
       setPayDate(todayISTStr());
-      refetch();
+      setPayAllocations([]);
+      setAllocTouched(false);
+      void refetch();
+      if (ALLOC_UI) void loadAllocationBills(client.id);
+    } catch (err) {
+      toast.error("Payment save nahi hua: " + (err instanceof Error ? err.message : "unknown"));
+    } finally {
+      setSavingPay(false);
     }
-    setSavingPay(false);
   };
 
   // ── DELETE ─────────────────────────────────────────────────────────────────
@@ -805,6 +919,18 @@ ${svcHtml}${prodHtml}
 
   const st = STATUS_MAP[job.status] || STATUS_MAP[0];
   const badge = BADGE_COLORS[st.badgeColor];
+  // Money state workflow status se alag — badge sirf allocation-backed bills se.
+  const moneyBill = thisJobBill ?? {
+    sourceType: "job" as const,
+    sourceId: job.id,
+    sourceCode: job.job_id,
+    label: `Job #${job.job_id}`,
+    billed: job.amount,
+    received: 0,
+    remaining: job.amount,
+    state: deriveBillPaymentState(job.amount, 0),
+  };
+  const moneyState = moneyBill.state;
   const viewFaultRequired = expectsFault({ expects_fault: job.service_type_expects_fault });
   const clientName = client
     ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
@@ -1143,6 +1269,12 @@ ${svcHtml}${prodHtml}
                       {st.label}
                     </span>
                     <p className="text-muted text-sm mt-2 italic">{st.explanation}</p>
+                    {ALLOC_UI && (
+                      <div className="mt-3 flex items-center justify-center gap-2 border-t border-app pt-3">
+                        <span className="text-muted text-xs font-semibold">Payment state:</span>
+                        <PaymentStateBadge state={moneyState} legacyStatus={job.status} />
+                      </div>
+                    )}
                     {job.status === 5 && job.date_completed && (
                       <div className="mt-3 text-emerald-400 border-t border-app pt-3">
                         <CheckCircle2 className="inline mr-1" size={16} />
@@ -1290,6 +1422,27 @@ ${svcHtml}${prodHtml}
                       </p>
                       <p className="text-muted text-xs mt-1">Final Payable Amount</p>
                     </div>
+                    {ALLOC_UI &&
+                      moneyState === "paid" &&
+                      job.status !== 3 &&
+                      job.status !== 4 &&
+                      job.status !== 5 && (
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/25 bg-emerald-500/5 px-3 py-2">
+                          <p className="text-[11px] text-emerald-300">
+                            Bill fully settled — workflow status abhi {st.label} hai.
+                          </p>
+                          <button
+                            onClick={() => {
+                              setShowPayModal(false);
+                              setNewStatus(3);
+                              setShowStatusModal(true);
+                            }}
+                            className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                          >
+                            Mark Paid?
+                          </button>
+                        </div>
+                      )}
                     {(job.mechanic_amount > 0 || job.mechanic_commission_amount > 0) && (
                       <div className="mt-3 pt-3 border-t border-emerald-500/20 space-y-1">
                         {job.mechanic_amount > 0 && (
@@ -1566,7 +1719,7 @@ ${svcHtml}${prodHtml}
                   <Printer size={15} /> Thermal Receipt
                 </Link>
                 <button
-                  onClick={() => setShowPayModal(true)}
+                  onClick={openPayModal}
                   className="flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded font-semibold text-sm shadow-sm transition-colors"
                 >
                   <Plus size={15} /> Add Payment
@@ -1743,6 +1896,54 @@ ${svcHtml}${prodHtml}
                 </span>
               </div>
 
+              {ALLOC_UI && (
+                <div className="rounded-lg border border-app bg-panel-2 p-3 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-muted">Bill</p>
+                      <p className="text-sm font-bold text-app-2">
+                        Rs.{moneyBill.billed.toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-muted">Received</p>
+                      <p className="text-sm font-bold text-emerald-400">
+                        Rs.{moneyBill.received.toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-muted">Remaining</p>
+                      <p className="text-sm font-bold text-amber-300">
+                        Rs.{Math.max(0, moneyBill.remaining).toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 border-t border-app pt-2">
+                    <PaymentStateBadge state={moneyState} legacyStatus={job.status} />
+                  </div>
+                  {thisJobBill ? (
+                    <PaymentAllocationPicker
+                      bills={[thisJobBill]}
+                      netAmount={netPay}
+                      value={payAllocations}
+                      onChange={(next) => {
+                        setAllocTouched(true);
+                        setPayAllocations(next);
+                      }}
+                      disabled={savingPay}
+                      compact
+                    />
+                  ) : (
+                    <p className="text-[11px] text-amber-300">
+                      {billErr
+                        ? `Bill state unavailable: ${billErr}`
+                        : "Bill state load ho raha hai..."}{" "}
+                      Payment is job se link hoga, status unchanged rahega.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted mb-1.5">
@@ -1787,16 +1988,18 @@ ${svcHtml}${prodHtml}
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-muted mb-1.5">Bill No.</label>
-                <input
-                  type="text"
-                  value={payBillNo}
-                  onChange={(e) => setPayBillNo(e.target.value)}
-                  placeholder="Optional — e.g. INV-001"
-                  className="w-full border border-app-2 rounded px-3 py-2.5 text-sm text-app-2 bg-app focus:outline-none focus:border-blue-500"
-                />
-              </div>
+              {!ALLOC_UI && (
+                <div>
+                  <label className="block text-xs font-semibold text-muted mb-1.5">Bill No.</label>
+                  <input
+                    type="text"
+                    value={payBillNo}
+                    onChange={(e) => setPayBillNo(e.target.value)}
+                    placeholder="Optional — e.g. INV-001"
+                    className="w-full border border-app-2 rounded px-3 py-2.5 text-sm text-app-2 bg-app focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

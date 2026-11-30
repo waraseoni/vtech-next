@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchClientContactsWith, type ClientContact } from "@/lib/clientContactsQuery";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import type { BillAllocationOption } from "@/lib/payment-allocation";
+import { buildClientAllocationData } from "@/lib/payment-allocation-read";
 
 /**
  * Neutral read layer for Clients ke action/form pages (payment, loan, EMI,
@@ -27,6 +30,8 @@ export type ClientPaymentSeed = ClientBalanceSeed & {
   jobs: PaymentJobOption[];
   directSales: PaymentSaleOption[];
   loans: ActiveLoanOption[];
+  /** STEP C (optional): server seed se bill state; browser fallback me nahi hota. */
+  allocationBills?: BillAllocationOption[];
 };
 
 export type ActionLoanRow = {
@@ -176,35 +181,83 @@ export async function fetchClientBalanceSeed(
   return fetchBalanceParts(supabase, clientId);
 }
 
+/**
+ * STEP C: server seed me bill state bhi daalo taaki form pehli paint se hi
+ * picker show ho. Pure read helper use karte hain (server-only import nahi),
+ * isliye browser fallback bhi safe hai. Seed na mile to page API helper se
+ * fetch karta hai.
+ */
+async function loadPaymentAllocationBills(
+  supabase: SupabaseClient,
+  clientId: number
+): Promise<BillAllocationOption[] | undefined> {
+  if (typeof window !== "undefined" || !isPaymentAllocationUiEnabled()) return undefined;
+  try {
+    const [{ data: jobs }, { data: sales }, { data: payments }] = await Promise.all([
+      supabase
+        .from("transaction_list")
+        .select("id, job_id, code, item, amount, status")
+        .eq("client_name", String(clientId)),
+      supabase
+        .from("direct_sales")
+        .select("id, sale_code, total_amount")
+        .eq("client_id", clientId),
+      supabase
+        .from("client_payments")
+        .select(
+          "id, amount, discount, job_id, bill_no, loan_id, payment_allocations(source_type, source_id, source_code, amount)"
+        )
+        .eq("client_id", clientId)
+        .order("payment_date", { ascending: false })
+        .limit(1000),
+    ]);
+    const data = buildClientAllocationData(
+      (jobs ?? []) as Parameters<typeof buildClientAllocationData>[0],
+      (sales ?? []) as Parameters<typeof buildClientAllocationData>[1],
+      (payments ?? []) as Parameters<typeof buildClientAllocationData>[2]
+    );
+    return data.bills;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Add-payment page: balance ke saath bill reference options. */
 export async function fetchClientPaymentSeed(
   supabase: SupabaseClient,
   clientId: number
 ): Promise<ClientPaymentSeed> {
-  const [head, { data: jobsData }, { data: salesData }, { data: loansData }, { data: paysData }] =
-    await Promise.all([
-      fetchBalanceParts(supabase, clientId),
-      supabase
-        .from("transaction_list")
-        .select("id, job_id, code, item, amount, status")
-        .eq("client_name", String(clientId))
-        .order("date_created", { ascending: false }),
-      supabase
-        .from("direct_sales")
-        .select("id, sale_code, total_amount")
-        .eq("client_id", clientId)
-        .order("date_created", { ascending: false }),
-      supabase
-        .from("client_loans")
-        .select("id, principal_amount, total_payable, emi_amount, loan_date, remarks, status")
-        .eq("client_id", clientId)
-        .eq("status", 1)
-        .order("loan_date", { ascending: false }),
-      supabase
-        .from("client_payments")
-        .select("loan_id, amount, discount")
-        .eq("client_id", clientId),
-    ]);
+  const [
+    head,
+    { data: jobsData },
+    { data: salesData },
+    { data: loansData },
+    { data: paysData },
+    allocationBills,
+  ] = await Promise.all([
+    fetchBalanceParts(supabase, clientId),
+    supabase
+      .from("transaction_list")
+      .select("id, job_id, code, item, amount, status")
+      .eq("client_name", String(clientId))
+      .order("date_created", { ascending: false }),
+    supabase
+      .from("direct_sales")
+      .select("id, sale_code, total_amount")
+      .eq("client_id", clientId)
+      .order("date_created", { ascending: false }),
+    supabase
+      .from("client_loans")
+      .select("id, principal_amount, total_payable, emi_amount, loan_date, remarks, status")
+      .eq("client_id", clientId)
+      .eq("status", 1)
+      .order("loan_date", { ascending: false }),
+    supabase
+      .from("client_payments")
+      .select("loan_id, amount, discount")
+      .eq("client_id", clientId),
+    loadPaymentAllocationBills(supabase, clientId),
+  ]);
 
   return {
     ...head,
@@ -214,6 +267,7 @@ export async function fetchClientPaymentSeed(
       (loansData || []) as ActionLoanRow[],
       (paysData || []) as { loan_id: number | null; amount: number; discount: number | null }[]
     ),
+    ...(allocationBills ? { allocationBills } : {}),
   };
 }
 

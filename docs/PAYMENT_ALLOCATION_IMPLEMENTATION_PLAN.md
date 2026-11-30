@@ -158,7 +158,7 @@ Sirf **insert** — koi payment update/delete nahi.
 | `job_id` + `bill_no` dono not null | Auto-guess nahi — `needs_review` report me daalo; default sirf job allocation                                                                                                         |
 | Koi ref nahi                       | Koi allocation nahi — “On account”                                                                                                                                                    |
 
-Backfill report: `docs/reports/payment_allocation_backfill_2026-11-29.md` (implementation waqt generate karna), jisme unresolved/ambiguous rows ki list ho.
+Backfill report: `docs/reports/payment_allocation_backfill_2026-11-30.md` (implementation waqt generate kiya gaya), jisme unresolved/ambiguous rows ki list ho.
 
 **Verification query (implementation ke baad chalani):**
 
@@ -397,7 +397,7 @@ Naya concept `payment_state` aur `payment_allocations` AI ko batana padega:
 - `src/lib/payment-allocation.test.ts`
 - `src/app/api/payments/route.ts`
 - `src/app/api/admin/payments/[id]/allocations/route.ts`
-- `docs/reports/payment_allocation_backfill_2026-11-29.md`
+- `docs/reports/payment_allocation_backfill_2026-11-30.md`
 
 **Modified**
 

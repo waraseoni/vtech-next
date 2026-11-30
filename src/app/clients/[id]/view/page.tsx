@@ -9,7 +9,7 @@ import {
   type Job,
   type Payment,
 } from "@/lib/queries/client-detail";
-import { useClientDetailSeed } from "./ClientDetailSeedProvider";
+import { useClientDetailSeed } from "../ClientActionSeed";
 import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 import ZoomableImage from "@/components/ZoomableImage";
@@ -78,6 +78,15 @@ import JobSpotPicker from "@/components/JobSpotPicker";
 import PageLoader from "@/components/PageLoader";
 import WaPreviewModal from "@/components/WaPreviewModal";
 import { toast } from "@/lib/toast";
+import AllocationChips from "@/app/components/AllocationChips";
+import PaymentStateBadge from "@/app/components/PaymentStateBadge";
+import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import {
+  validatePaymentAllocations,
+  type PaymentAllocationDraft,
+} from "@/lib/payment-allocation";
+import { reconcilePaymentAllocations } from "@/lib/payment-allocation-client";
 
 // ─────────────────────────────────────────────────────────────
 // HELPERS
@@ -118,6 +127,24 @@ const getStatusDate = (job: Job) => {
 const STATUS_MAP: Record<number, { label: string; cls: string }> = Object.fromEntries(
   Object.entries(JOB_STATUS).map(([k, v]) => [Number(k), { label: v.label, cls: v.cls }])
 );
+
+type ClientTabKey = "repairs" | "direct" | "payments" | "loan_payments" | "bills";
+
+/** Allocation draft compare — order-insensitive, paisa-level. */
+const allocationSignature = (rows: ReadonlyArray<PaymentAllocationDraft>) =>
+  JSON.stringify(
+    rows
+      .map((a) => [a.sourceType, a.sourceId, Math.round(a.amount * 100)] as const)
+      .sort((a, b) => `${a[0]}:${a[1]}`.localeCompare(`${b[0]}:${b[1]}`))
+  );
+
+/** New-payment form jaisa hi job label — edit modal me bhi same options. */
+const jobOptionLabel = (job: Job, remaining?: number) =>
+  `${job.job_id || `#${job.id}`}${job.code ? ` [${job.code}]` : ""} — ${job.item} — ₹${fmt(
+    job.amount || 0
+  )} · ${JOB_STATUS[job.status]?.label ?? "Unknown"}${
+    remaining !== undefined ? ` · Remaining ₹${fmt(remaining)}` : ""
+  }`;
 
 // Status badge — jobs page jaisa hi look
 const getStatusBadge = (s: number) => {
@@ -251,6 +278,8 @@ export default function ViewClientProfile() {
   const router = useRouter();
   const params = useParams();
   const clientId = parseInt(params.id as string);
+  // STEP C kill-switch: OFF par naya tab/chips/badge/reconcile sab hidden.
+  const allocationUiEnabled = isPaymentAllocationUiEnabled();
   // Server seed (RSC layout) se pehla render hi final data — loader flash nahi.
   const validId = Number.isFinite(clientId) && clientId > 0;
   const clientSeed = useClientDetailSeed();
@@ -284,9 +313,7 @@ export default function ViewClientProfile() {
   const [jobs, setJobs] = useState<Job[]>(seedSnap?.jobs ?? []);
   const [openPartCounts, setOpenPartCounts] = useState<Map<number, number>>(new Map());
   const [payments, setPayments] = useState<Payment[]>(seedSnap?.payments ?? []);
-  const [activeTab, setActiveTab] = useState<"repairs" | "direct" | "payments" | "loan_payments">(
-    "repairs"
-  );
+  const [activeTab, setActiveTab] = useState<ClientTabKey>("repairs");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [hideDelivered, setHideDelivered] = useState(false);
@@ -301,6 +328,22 @@ export default function ViewClientProfile() {
     payment_type: "",
     bill_no: "",
   });
+  // ── STEP C: edit modal me bhi reference + allocation (admin/developer) ──
+  const [editRefType, setEditRefType] = useState<"none" | "job" | "sale">("none");
+  const [editJobId, setEditJobId] = useState("");
+  const [editSaleCode, setEditSaleCode] = useState("");
+  const [editAllocations, setEditAllocations] = useState<PaymentAllocationDraft[]>([]);
+  const [editOriginalSignature, setEditOriginalSignature] = useState("");
+  const [editReason, setEditReason] = useState("Client view reference update");
+  const [editSaving, setEditSaving] = useState(false);
+
+  // ── STEP C: allocation read/reconcile (admin+developer only) ──
+  // Seed context stale nahi hoti — client refetch par bhi chips survive karte hain.
+  const [reconcilePayment, setReconcilePayment] = useState<Payment | null>(null);
+  const [reconcileOverrides, setReconcileOverrides] = useState<Record<number, Payment>>({});
+  const [reconcileAllocations, setReconcileAllocations] = useState<PaymentAllocationDraft[]>([]);
+  const [reconcileReason, setReconcileReason] = useState("");
+  const [reconcileSaving, setReconcileSaving] = useState(false);
 
   // ── BULK STATUS UPDATE (PHP parity: jobs page bulk modal) ──
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -419,6 +462,67 @@ export default function ViewClientProfile() {
   const reminders = snap?.reminders ?? [];
   // Effect ke deps me hai — har render par nayi [] array mat banao.
   const directSales = useMemo(() => snap?.directSales ?? [], [snap]);
+  // STEP C: seed (server) first — browser refetch me fields na ho to bhi UI same rahe.
+  const allocationBills = allocationUiEnabled
+    ? seedSnap?.allocationBills ?? snap?.allocationBills ?? []
+    : [];
+  const canEditAllocations = allocationUiEnabled
+    ? seedSnap?.canEditAllocations ?? snap?.canEditAllocations ?? false
+    : false;
+  const allocationReads = useMemo(() => {
+    const map = new Map<number, Payment>();
+    for (const p of seedSnap?.payments ?? []) {
+      if (p.allocations || p.allocationUnallocated != null) map.set(p.id, p);
+    }
+    for (const p of snap?.payments ?? []) {
+      if (p.allocations || p.allocationUnallocated != null) map.set(p.id, p);
+    }
+    return map;
+  }, [seedSnap, snap]);
+
+  /**
+   * Edit modal ke liye reference → bill draft. New-payment form jaisi hi
+   * capping (remaining > 0 warna billed) — loan payments kabhi nahi aate.
+   */
+  const buildEditDraft = (
+    type: "none" | "job" | "sale",
+    jobId: string,
+    saleCode: string,
+    net: number
+  ): PaymentAllocationDraft[] => {
+    const bill =
+      type === "job"
+        ? (() => {
+            const job = jobs.find((j) => String(j.id) === jobId);
+            return job
+              ? allocationBills.find((b) => b.sourceType === "job" && b.sourceId === job.id)
+              : undefined;
+          })()
+        : type === "sale"
+          ? allocationBills.find((b) => b.sourceType === "sale" && b.sourceCode === saleCode)
+          : undefined;
+    if (!bill) return [];
+    const cap = bill.remaining > 0 ? bill.remaining : bill.billed;
+    const value = Math.min(Math.max(0, net), cap > 0 ? cap : net);
+    return value > 0
+      ? [
+          {
+            sourceType: bill.sourceType,
+            sourceId: bill.sourceId,
+            amount: value,
+            sourceCode: bill.sourceCode,
+            label: bill.label,
+          },
+        ]
+      : [];
+  };
+
+  const remainingForJob = (jobId: number) =>
+    allocationBills.find((b) => b.sourceType === "job" && b.sourceId === jobId)?.remaining;
+
+  const editAllocationsAllowed = (p: Payment | null) =>
+    allocationUiEnabled && canEditAllocations && p != null && p.loan_id == null;
+
   const loans = snap?.loans ?? [];
   const loanGiven = snap?.loanGiven ?? 0;
   const loanRepaid = snap?.loanRepaid ?? 0;
@@ -442,8 +546,26 @@ export default function ViewClientProfile() {
     if (!snap) return;
     setClient(snap.client);
     setJobs(snap.jobs);
-    setPayments(snap.payments);
-  }, [snap]);
+    setPayments(
+      snap.payments.map((p) => {
+        // Client refetch allocation seed nahi deta — purana seed breakdown preserve karo.
+        const seeded = seedSnap?.payments.find((sp) => sp.id === p.id);
+        if (
+          p.allocations ||
+          p.allocationUnallocated != null ||
+          !seeded ||
+          p.loan_id != null
+        ) {
+          return p;
+        }
+        return {
+          ...p,
+          allocations: seeded.allocations,
+          allocationUnallocated: seeded.allocationUnallocated,
+        };
+      })
+    );
+  }, [snap, seedSnap]);
 
   const openingBal = client?.opening_balance ?? 0;
   const totalBilled = repairBilled + directBilled;
@@ -808,12 +930,99 @@ export default function ViewClientProfile() {
       bill_no: p.bill_no || "",
       remarks: p.remarks || "",
     });
+
+    // STEP C: picker ko existing payment_allocations se prefill karo. Purana
+    // job_id/bill_no wala payment ho to wahi reference draft me daalo (sirf
+    // admin/dev ko UI dikhegi — yahan state sirf ready kar rahe hain).
+    const existing = allocationForPayment(p).map((a) => ({ ...a }));
+    let refType: "none" | "job" | "sale" = "none";
+    let jobId = "";
+    let saleCode = "";
+    const first = existing[0];
+    if (first?.sourceType === "job") {
+      refType = "job";
+      const job = jobs.find((j) => j.id === first.sourceId || j.job_id === first.sourceCode);
+      jobId = job ? String(job.id) : "";
+    } else if (first?.sourceType === "sale") {
+      refType = "sale";
+      saleCode = first.sourceCode ?? "";
+    } else if (p.job_id) {
+      refType = "job";
+      jobId = String(jobs.find((j) => j.job_id === p.job_id)?.id ?? "");
+    } else if (p.bill_no) {
+      refType = "sale";
+      saleCode = p.bill_no;
+    }
+
+    let draft = existing;
+    if (draft.length === 0 && refType !== "none") {
+      draft = buildEditDraft(refType, jobId, saleCode, p.amount + (p.discount || 0));
+    }
+    setEditRefType(refType);
+    setEditJobId(jobId);
+    setEditSaleCode(saleCode);
+    setEditAllocations(draft);
+    setEditOriginalSignature(allocationSignature(draft));
+    setEditReason("Client view reference update");
+    setEditSaving(false);
+  };
+
+  const editNetAmount =
+    (parseFloat(editForm.amount) || 0) + (parseFloat(editForm.discount) || 0);
+
+  /** New-payment form jaisa reference switch — sirf admin/dev ko dikhta hai. */
+  const handleEditReferenceType = (type: "none" | "job" | "sale") => {
+    setEditRefType(type);
+    setEditJobId("");
+    setEditSaleCode("");
+    setEditAllocations([]);
+    setEditForm((prev) => ({ ...prev, bill_no: "" }));
+  };
+
+  const handleEditJobChange = (jobId: string) => {
+    setEditJobId(jobId);
+    setEditAllocations(buildEditDraft("job", jobId, "", editNetAmount));
+    setEditForm((prev) => ({ ...prev, bill_no: "" }));
+  };
+
+  const handleEditSaleChange = (saleCode: string) => {
+    setEditSaleCode(saleCode);
+    setEditAllocations(buildEditDraft("sale", "", saleCode, editNetAmount));
+    setEditForm((prev) => ({ ...prev, bill_no: saleCode }));
   };
 
   const handleUpdatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPayment) return;
-    const updates = {
+    if (!editingPayment || editSaving) return;
+
+    // Admin/developer hi existing allocation badal sakta hai (server flag).
+    const allocationEditable = editAllocationsAllowed(editingPayment);
+    const net = (parseFloat(editForm.amount) || 0) + (parseFloat(editForm.discount) || 0);
+    let checked: ReturnType<typeof validatePaymentAllocations> | null = null;
+    if (allocationEditable) {
+      checked = validatePaymentAllocations(editAllocations, net);
+      if (!checked.ok) {
+        toast.error(checked.errors.join(" "));
+        return;
+      }
+    }
+    const allocationsChanged =
+      allocationEditable && allocationSignature(editAllocations) !== editOriginalSignature;
+    if (allocationsChanged && editReason.trim().length < 3) {
+      toast.error("Allocation reason likho (kam se kam 3 letters)");
+      return;
+    }
+
+    const updates: {
+      amount: number;
+      payment_date: string;
+      discount: number;
+      payment_mode: string;
+      payment_type: string;
+      bill_no: string | null;
+      remarks: string;
+      job_id?: string | null;
+    } = {
       amount: parseFloat(editForm.amount),
       // BUG FIX 4: Save with IST offset so Supabase stores correct UTC time
       // Plain "2026-03-01" saves as UTC midnight → reads back as Feb 28 in IST
@@ -827,18 +1036,166 @@ export default function ViewClientProfile() {
       remarks: editForm.remarks,
       // NOTE: net_amount is GENERATED ALWAYS column in DB — never include it in updates
     };
-    const { error } = await supabase
-      .from("client_payments")
-      .update(updates)
-      .eq("id", editingPayment.id);
-    if (error) {
-      toast.error("Error: " + error.message);
+    // Reference change sirf admin/developer ke liye — staff ki purani fields
+    // bilkul waisi hi rehti hain.
+    if (allocationEditable) {
+      updates.job_id =
+        editRefType === "job"
+          ? jobs.find((j) => String(j.id) === editJobId)?.job_id ?? null
+          : null;
+      if (editRefType === "sale") updates.bill_no = editSaleCode || updates.bill_no;
+      if (editRefType === "none") updates.bill_no = null;
+    }
+
+    setEditSaving(true);
+    try {
+      const { error } = await supabase
+        .from("client_payments")
+        .update(updates)
+        .eq("id", editingPayment.id);
+      if (error) throw error;
+
+      const basicPayment: Payment = { ...editingPayment, ...updates };
+      // Update local state (use editForm.payment_date for display consistency)
+      setPayments((prev) => prev.map((p) => (p.id === editingPayment.id ? basicPayment : p)));
+
+      // Step C: basic save pehle (staff ka existing path waisa hi), phir
+      // allocation reconcile. Ek combined API nahi hai — isliye partial-failure
+      // ko clearly batate hain aur modal khula rakhte hain.
+      if (allocationsChanged && checked?.ok) {
+        try {
+          const res = await reconcilePaymentAllocations(editingPayment.id, {
+            reason: editReason.trim(),
+            allocations: checked.allocations,
+          });
+          setPayments((prev) =>
+            prev.map((p) =>
+              p.id === res.paymentId
+                ? { ...p, allocations: res.allocations, allocationUnallocated: res.unallocated }
+                : p
+            )
+          );
+          setReconcileOverrides((prev) => ({
+            ...prev,
+            [res.paymentId]: {
+              ...basicPayment,
+              allocations: res.allocations,
+              allocationUnallocated: res.unallocated,
+            },
+          }));
+          toast.success("Payment aur allocation dono update ho gaye! ✅");
+          // Server seed (RSC layout) ko bhi fresh karo — browser cache se purana
+          // breakdown wapas na aaye.
+          router.refresh();
+        } catch (allocErr) {
+          toast.error(
+            `Basic fields save ho gaye, par allocations update nahi hue: ${
+              allocErr instanceof Error ? allocErr.message : "reconcile fail"
+            }. Modal khula hai — dobara try karein.`
+          );
+          invalidateDetail();
+          return;
+        }
+      }
+
+      invalidateDetail();
+      setEditingPayment(null);
+    } catch (err) {
+      toast.error("Error: " + (err instanceof Error ? err.message : "Payment update nahi hua"));
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  // ── STEP C: ALLOCATION RECONCILE (admin/developer seed flag) ─
+  const allocationForPayment = (p: Payment) =>
+    reconcileOverrides[p.id]?.allocations ??
+    allocationReads.get(p.id)?.allocations ??
+    p.allocations ??
+    [];
+
+  const unallocatedForPayment = (p: Payment) =>
+    reconcileOverrides[p.id]?.allocationUnallocated ??
+    allocationReads.get(p.id)?.allocationUnallocated ??
+    p.allocationUnallocated;
+
+  const openReconcile = (p: Payment) => {
+    if (!allocationUiEnabled || !canEditAllocations || p.loan_id != null) return;
+    let draft = allocationForPayment(p).map((a) => ({ ...a }));
+    if (draft.length === 0) {
+      // Purana legacy reference — reconcile modal me us bill ko prefill karo.
+      const code = p.job_id || p.bill_no;
+      const bill = code
+        ? allocationBills.find(
+            (b) =>
+              (p.job_id && b.sourceType === "job" && b.sourceCode === p.job_id) ||
+              (p.bill_no && b.sourceType === "sale" && b.sourceCode === p.bill_no)
+          )
+        : undefined;
+      if (bill) {
+        const net = p.amount + (p.discount || 0);
+        const cap = bill.remaining > 0 ? bill.remaining : bill.billed;
+        const value = Math.min(Math.max(0, net), cap > 0 ? cap : net);
+        if (value > 0) {
+          draft = [
+            {
+              sourceType: bill.sourceType,
+              sourceId: bill.sourceId,
+              amount: value,
+              sourceCode: bill.sourceCode,
+              label: bill.label,
+            },
+          ];
+        }
+      }
+    }
+    setReconcileAllocations(draft);
+    setReconcileReason("");
+    setReconcilePayment(p);
+  };
+
+  const handleReconcileAllocations = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconcilePayment) return;
+    const net = reconcilePayment.amount + (reconcilePayment.discount || 0);
+    const checked = validatePaymentAllocations(reconcileAllocations, net);
+    if (!checked.ok) {
+      toast.error(checked.errors.join(" "));
       return;
     }
-    // Update local state (use editForm.payment_date for display consistency)
-    setPayments((prev) => prev.map((p) => (p.id === editingPayment.id ? { ...p, ...updates } : p)));
-    invalidateDetail();
-    setEditingPayment(null);
+    if (reconcileReason.trim().length < 3) {
+      toast.error("Reconcile reason likho (kam se kam 3 letters)");
+      return;
+    }
+    setReconcileSaving(true);
+    try {
+      const res = await reconcilePaymentAllocations(reconcilePayment.id, {
+        reason: reconcileReason.trim(),
+        allocations: checked.allocations,
+      });
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.id === res.paymentId
+            ? { ...p, allocations: res.allocations, allocationUnallocated: res.unallocated }
+            : p
+        )
+      );
+      setReconcileOverrides((prev) => ({
+        ...prev,
+        [res.paymentId]: {
+          ...reconcilePayment,
+          allocations: res.allocations,
+          allocationUnallocated: res.unallocated,
+        },
+      }));
+      toast.success("Allocations reconcile ho gayi! ✅");
+      invalidateDetail();
+      setReconcilePayment(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Allocation reconcile mein galti!");
+    } finally {
+      setReconcileSaving(false);
+    }
   };
 
   // ── PROMISED DUE DATE ──────────────────────────────────────
@@ -905,7 +1262,7 @@ export default function ViewClientProfile() {
   }
 
   // ── TAB CONFIG ─────────────────────────────────────────────
-  const TABS = [
+  const TABS: { key: ClientTabKey; label: string; icon: React.ReactNode; count: number }[] = [
     {
       key: "repairs",
       label: "Repair History",
@@ -930,7 +1287,18 @@ export default function ViewClientProfile() {
       icon: <CreditCard size={14} />,
       count: filteredLoanPay.length,
     },
-  ] as const;
+    // STEP C: kill-switch OFF par ye tab bilkul nahi dikhta.
+    ...(allocationUiEnabled
+      ? [
+          {
+            key: "bills" as const,
+            label: "Bills & Adjustments",
+            icon: <FileText size={14} />,
+            count: allocationBills.length,
+          },
+        ]
+      : []),
+  ];
 
   const thCls = "px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-muted";
   const tdCls = "px-4 py-3 text-sm text-app-2 align-top";
@@ -1919,6 +2287,14 @@ export default function ViewClientProfile() {
                             </div>
                           )}
                           <div className="text-[10px] text-muted-2">PAY-{p.id}</div>
+                          {allocationUiEnabled && (
+                            <div className="mt-1.5">
+                              <AllocationChips
+                                allocations={allocationForPayment(p)}
+                                unallocated={unallocatedForPayment(p)}
+                              />
+                            </div>
+                          )}
                         </td>
                         <td className={tdCls}>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/25">
@@ -1948,6 +2324,15 @@ export default function ViewClientProfile() {
                             >
                               <Trash2 size={13} />
                             </button>
+                            {allocationUiEnabled && canEditAllocations && (
+                              <button
+                                onClick={() => openReconcile(p)}
+                                title="Allocations reconcile karo (admin/developer)"
+                                className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 transition-colors"
+                              >
+                                <RefreshCw size={13} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2006,6 +2391,15 @@ export default function ViewClientProfile() {
                       {p.bill_no && <span>• Bill: {p.bill_no}</span>}
                     </div>
 
+                    {allocationUiEnabled && (
+                      <div className="mt-2">
+                        <AllocationChips
+                          allocations={allocationForPayment(p)}
+                          unallocated={unallocatedForPayment(p)}
+                        />
+                      </div>
+                    )}
+
                     <div className="flex gap-2 mt-3 justify-end">
                       <button
                         onClick={() => openEdit(p)}
@@ -2019,6 +2413,116 @@ export default function ViewClientProfile() {
                       >
                         <Trash2 size={13} /> Delete
                       </button>
+                      {allocationUiEnabled && canEditAllocations && (
+                        <button
+                          onClick={() => openReconcile(p)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 transition-colors font-bold text-xs"
+                        >
+                          <RefreshCw size={13} /> Reconcile
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* ── BILLS & ADJUSTMENTS TAB (STEP C) ── */}
+          {allocationUiEnabled && activeTab === "bills" && (
+            <>
+              <div className="px-4 py-3 border-b border-app theme-panel-2">
+                <p className="text-[10px] font-semibold text-muted">
+                  Money state allocation se aata hai — status=3 (manual Paid) bill par bhi
+                  allocated amount dekho.
+                </p>
+              </div>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="theme-panel-2">
+                    <tr>
+                      {["Bill", "Total", "Received", "Remaining", "State"].map((h) => (
+                        <th key={h} className={thCls}>
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allocationBills.map((bill) => (
+                      <tr key={`${bill.sourceType}:${bill.sourceId}`} className={trCls}>
+                        <td className={tdCls}>
+                          <p className="font-bold text-white">{bill.label}</p>
+                          {bill.legacy && (
+                            <p className="text-[9px] text-amber-300 font-bold mt-0.5">legacy</p>
+                          )}
+                        </td>
+                        <td className={`${tdCls} text-right font-bold text-white`}>
+                          ₹{fmt(bill.billed)}
+                        </td>
+                        <td className={`${tdCls} text-right font-bold text-emerald-400`}>
+                          ₹{fmt(bill.received)}
+                        </td>
+                        <td className={`${tdCls} text-right font-black text-red-300`}>
+                          ₹{fmt(Math.max(0, bill.remaining))}
+                        </td>
+                        <td className={tdCls}>
+                          <PaymentStateBadge
+                            state={bill.state}
+                            legacyStatus={
+                              bill.sourceType === "job"
+                                ? jobs.find((j) => j.id === bill.sourceId)?.status ?? null
+                                : null
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                    {allocationBills.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="p-10 text-center text-muted italic">
+                          No bills to adjust
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden divide-y divide-[#21293d]">
+                {allocationBills.length === 0 && (
+                  <p className="p-8 text-center text-muted-2 text-sm italic">No bills to adjust</p>
+                )}
+                {allocationBills.map((bill) => (
+                  <div key={`${bill.sourceType}:${bill.sourceId}`} className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-white text-sm">{bill.label}</p>
+                        {bill.legacy && (
+                          <p className="text-[9px] text-amber-300 font-bold mt-0.5">legacy</p>
+                        )}
+                      </div>
+                      <PaymentStateBadge
+                        state={bill.state}
+                        legacyStatus={
+                          bill.sourceType === "job"
+                            ? jobs.find((j) => j.id === bill.sourceId)?.status ?? null
+                            : null
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 mt-3 text-[10px]">
+                      <div>
+                        <p className="text-muted uppercase font-bold">Total</p>
+                        <p className="text-white font-black">₹{fmt(bill.billed)}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted uppercase font-bold">Received</p>
+                        <p className="text-emerald-400 font-black">₹{fmt(bill.received)}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted uppercase font-bold">Remaining</p>
+                        <p className="text-red-300 font-black">₹{fmt(Math.max(0, bill.remaining))}</p>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -2173,6 +2677,77 @@ export default function ViewClientProfile() {
         </div>
       </div>
 
+      {/* ── STEP C: ALLOCATION RECONCILE MODAL (admin/developer) ── */}
+      {reconcilePayment && allocationUiEnabled && canEditAllocations && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl glass border border-[var(--glass-border)] p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold theme-heading flex items-center gap-2">
+                <RefreshCw size={16} className="text-amber-400" /> Reconcile Allocations
+              </h3>
+              <button
+                onClick={() => setReconcilePayment(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 theme-heading transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-[11px] text-muted mb-3">
+              PAY-{reconcilePayment.id} · Net ₹
+              {fmt(reconcilePayment.amount + (reconcilePayment.discount || 0))}
+            </p>
+            <form onSubmit={handleReconcileAllocations} className="space-y-4">
+              <div className="rounded-xl border border-app bg-panel-2/40 p-3">
+                <PaymentAllocationPicker
+                  bills={allocationBills}
+                  netAmount={reconcilePayment.amount + (reconcilePayment.discount || 0)}
+                  value={reconcileAllocations}
+                  onChange={setReconcileAllocations}
+                  disabled={reconcileSaving}
+                  compact
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
+                  Reason (audit log)
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={reconcileReason}
+                  onChange={(e) => setReconcileReason(e.target.value)}
+                  placeholder="e.g. wrong job allocation corrected"
+                  className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                />
+              </div>
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={reconcileSaving}
+                  className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-amber-600 hover:bg-amber-500 !text-white transition-all disabled:opacity-50"
+                >
+                  {reconcileSaving ? (
+                    <>
+                      <Loader2 className="inline animate-spin mr-1" size={14} /> Saving…
+                    </>
+                  ) : (
+                    "Save Allocations"
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReconcilePayment(null)}
+                  className="px-5 py-2.5 rounded-xl font-bold text-sm border border-app-2 text-app-2 hover:bg-white/5 transition-all"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ── SET PROMISED DUE DATE MODAL ── */}
       {dueModal && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
@@ -2244,8 +2819,8 @@ export default function ViewClientProfile() {
       {/* ── EDIT PAYMENT MODAL ── */}
       {editingPayment && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[70] p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl glass border border-[var(--glass-border)] p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-5">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl glass border border-[var(--glass-border)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-app px-6 py-4">
               <h3 className="text-base font-bold theme-heading">Edit Payment</h3>
               <button
                 onClick={() => setEditingPayment(null)}
@@ -2254,7 +2829,8 @@ export default function ViewClientProfile() {
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleUpdatePayment} className="space-y-4">
+            <form onSubmit={handleUpdatePayment} className="flex min-h-0 flex-1 flex-col">
+              <div className="space-y-4 overflow-y-auto px-6 py-4">
               {[
                 { label: "Amount", key: "amount", type: "number" },
                 { label: "Payment Date", key: "payment_date", type: "date" },
@@ -2316,6 +2892,102 @@ export default function ViewClientProfile() {
                   />
                 </div>
               </div>
+
+              {/* STEP C: edit modal me reference + allocation — sirf server flag
+                  true (admin/developer) aur non-loan payment ke liye. */}
+              {editAllocationsAllowed(editingPayment) && (
+                <div className="space-y-3 rounded-xl border border-app bg-panel-2/40 p-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
+                      Reference
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { key: "none", label: "No reference", icon: <Receipt size={11} /> },
+                          { key: "job", label: "Job", icon: <Wrench size={11} /> },
+                          { key: "sale", label: "Sale", icon: <ShoppingCart size={11} /> },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          disabled={editSaving}
+                          onClick={() => handleEditReferenceType(opt.key)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 ${
+                            editRefType === opt.key
+                              ? "bg-blue-600 !text-white border-blue-600"
+                              : "border-app-2 text-app-2 hover:bg-white/5"
+                          }`}
+                        >
+                          {opt.icon}
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {editRefType === "job" && (
+                    <select
+                      disabled={editSaving}
+                      value={editJobId}
+                      onChange={(e) => handleEditJobChange(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      <option value="">— Select a job —</option>
+                      {jobs.length === 0 && <option disabled>No jobs found</option>}
+                      {jobs.map((job) => (
+                        <option key={job.id} value={job.id}>
+                          {jobOptionLabel(job, remainingForJob(job.id))}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {editRefType === "sale" && (
+                    <select
+                      disabled={editSaving}
+                      value={editSaleCode}
+                      onChange={(e) => handleEditSaleChange(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      <option value="">— Select a sale —</option>
+                      {directSales.length === 0 && <option disabled>No sales found</option>}
+                      {directSales.map((sale) => (
+                        <option key={sale.id} value={sale.sale_code}>
+                          {sale.sale_code} — ₹{fmt(sale.total_amount || 0)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <PaymentAllocationPicker
+                    bills={allocationBills}
+                    netAmount={editNetAmount}
+                    value={editAllocations}
+                    onChange={setEditAllocations}
+                    disabled={editSaving}
+                    compact
+                  />
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-muted mb-1.5">
+                      Allocation reason (audit log)
+                    </label>
+                    <input
+                      type="text"
+                      required={allocationSignature(editAllocations) !== editOriginalSignature}
+                      minLength={3}
+                      disabled={editSaving}
+                      value={editReason}
+                      onChange={(e) => setEditReason(e.target.value)}
+                      placeholder="e.g. corrected job reference"
+                      className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-muted dark:text-muted mb-1.5">
                   Remarks
@@ -2327,12 +2999,20 @@ export default function ViewClientProfile() {
                   className="w-full px-3 py-2.5 rounded-xl theme-input text-sm focus:outline-none focus:border-blue-500 transition-colors resize-none placeholder:text-muted dark:placeholder:text-muted"
                 />
               </div>
-              <div className="flex gap-3 pt-1">
+              </div>
+              <div className="flex gap-3 border-t border-app px-6 py-3">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-blue-600 hover:bg-blue-700 !text-white transition-all shadow-sm"
+                  disabled={editSaving}
+                  className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-blue-600 hover:bg-blue-700 !text-white transition-all shadow-sm disabled:opacity-50"
                 >
-                  Update
+                  {editSaving ? (
+                    <>
+                      <Loader2 className="inline animate-spin mr-1" size={14} /> Saving…
+                    </>
+                  ) : (
+                    "Update"
+                  )}
                 </button>
                 <button
                   type="button"

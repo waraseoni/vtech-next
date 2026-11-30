@@ -113,7 +113,11 @@ const H = {
 };
 
 // ── OpenAPI schema parse (backupSchema.ts ke logic jaham, standalone) ────────
-const GENERATED_COLUMNS = { client_payments: ["net_amount"] };
+const GENERATED_COLUMNS = {
+  client_payments: ["net_amount"],
+  // Step C: identity PK — backup me purana id ho to strip karna zaroori hai.
+  payment_allocations: ["id"],
+};
 
 /**
  * @returns {Promise<Array<{name:string, cols:string[], pk:string[], notNull:string[], generated:string[]}>>}

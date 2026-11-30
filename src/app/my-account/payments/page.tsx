@@ -2,6 +2,15 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Receipt, Loader2, AlertCircle, Inbox } from "lucide-react";
+import AllocationChips from "@/app/components/AllocationChips";
+import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+
+type PaymentAllocation = {
+  sourceType: "job" | "sale";
+  sourceId: number;
+  sourceCode?: string | null;
+  amount: number;
+};
 
 type Payment = {
   id: number;
@@ -12,6 +21,9 @@ type Payment = {
   remarks?: string | null;
   job_id?: string | null;
   loan_id?: number | null;
+  billNo?: string | null;
+  allocations?: PaymentAllocation[];
+  unallocated?: number;
 };
 
 const inr = (v: number) => "₹" + Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2 });
@@ -25,6 +37,7 @@ export default function MyPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const allocationUiEnabled = isPaymentAllocationUiEnabled();
 
   useEffect(() => {
     (async () => {
@@ -100,7 +113,12 @@ export default function MyPaymentsPage() {
                   </td>
                   <td className="px-4 py-3 text-muted text-sm">{p.payment_mode || "—"}</td>
                   <td className="px-4 py-3 text-muted text-sm">
-                    {p.job_id ? `#${p.job_id}` : p.loan_id ? `Loan #${p.loan_id}` : "—"}
+                    <div>{p.job_id ? `#${p.job_id}` : p.billNo ? p.billNo : p.loan_id ? `Loan #${p.loan_id}` : "—"}</div>
+                    {allocationUiEnabled && !p.loan_id && (
+                      <div className="mt-1">
+                        <AllocationChips allocations={p.allocations ?? []} unallocated={p.unallocated} />
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right text-muted text-sm">
                     {p.discount ? inr(p.discount) : "—"}

@@ -66,6 +66,18 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     "remarks",
     "created_at",
   ],
+  payment_allocations: [
+    "id",
+    "payment_id",
+    "source_type",
+    "source_id",
+    "source_code",
+    "amount",
+    "created_by",
+    "created_at",
+    "updated_by",
+    "updated_at",
+  ],
   mechanic_list: [
     "id",
     "firstname",

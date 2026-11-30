@@ -18,6 +18,15 @@ export type Client = {
   contact: string | null;
 };
 
+/** Step C: `payment_allocations` relation — camelCase for the picker/chips UI. */
+export type PaymentAllocationView = {
+  sourceType: "job" | "sale";
+  sourceId: number;
+  amount: number;
+  sourceCode?: string | null;
+  label?: string | null;
+};
+
 export type PaymentRow = {
   id: number;
   client_id: number;
@@ -26,6 +35,12 @@ export type PaymentRow = {
   discount: number | null;
   payment_mode: string;
   remarks: string | null;
+  /** Optional: purane payments me allocation rows nahi hote. */
+  allocations?: PaymentAllocationView[];
+  unallocated?: number;
+  /** Legacy references — allocation-na-wale purane payments ke liye. */
+  legacyJobId?: string | null;
+  legacyBillNo?: string | null;
 };
 
 type DbRow = { [key: string]: unknown };
@@ -46,7 +61,7 @@ export async function fetchPaymentsPageData(): Promise<PaymentsPageData> {
       .order("firstname"),
     supabase
       .from("client_payments")
-      .select("*")
+      .select("*, payment_allocations(source_type, source_id, source_code, amount)")
       .order("payment_date", { ascending: false })
       .order("id", { ascending: false })
       .limit(1000),
@@ -60,15 +75,48 @@ export async function fetchPaymentsPageData(): Promise<PaymentsPageData> {
     contact: (r.contact as string | null) ?? null,
   })) as Client[];
 
-  const payments = ((pData as DbRow[] | null) || []).map((r) => ({
-    id: r.id as number,
-    client_id: r.client_id as number,
-    payment_date: (r.payment_date as string) ?? "",
-    amount: Number(r.amount) || 0,
-    discount: r.discount == null ? null : Number(r.discount),
-    payment_mode: (r.payment_mode as string) ?? "",
-    remarks: (r.remarks as string | null) ?? null,
-  })) as PaymentRow[];
+  const payments = ((pData as DbRow[] | null) || []).map((r) => {
+    const rows = Array.isArray(r.payment_allocations) ? (r.payment_allocations as DbRow[]) : [];
+    const allocations = rows
+      .filter(
+        (a) =>
+          (a.source_type === "job" || a.source_type === "sale") &&
+          Number(a.source_id) > 0 &&
+          Number(a.amount) > 0
+      )
+      .map<PaymentAllocationView>((a) => ({
+        sourceType: a.source_type as "job" | "sale",
+        sourceId: Number(a.source_id),
+        amount: Number(a.amount) || 0,
+        sourceCode: a.source_code == null ? null : String(a.source_code),
+      }));
+    const net = (Number(r.amount) || 0) + (r.discount == null ? 0 : Number(r.discount));
+    const allocated = allocations.reduce((sum, a) => sum + a.amount, 0);
+    const legacyJobId = r.job_id == null ? null : String(r.job_id);
+    const legacyBillNo = r.bill_no == null ? null : String(r.bill_no);
+    // Allocation wale payments ka net bacha hua hissa — baaki sab legacy reference
+    // ya pure on-account. (Loan rows yahan nahi aate.)
+    const unallocated =
+      allocations.length > 0
+        ? Math.max(0, Math.round((net - allocated) * 100) / 100)
+        : legacyJobId || legacyBillNo
+          ? 0
+          : Math.round(net * 100) / 100;
+
+    return {
+      id: r.id as number,
+      client_id: r.client_id as number,
+      payment_date: (r.payment_date as string) ?? "",
+      amount: Number(r.amount) || 0,
+      discount: r.discount == null ? null : Number(r.discount),
+      payment_mode: (r.payment_mode as string) ?? "",
+      remarks: (r.remarks as string | null) ?? null,
+      allocations,
+      unallocated,
+      legacyJobId,
+      legacyBillNo,
+    } as PaymentRow;
+  });
 
   return { clients, payments };
 }

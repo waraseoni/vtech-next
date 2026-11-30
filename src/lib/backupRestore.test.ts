@@ -49,6 +49,10 @@ describe("BACKUP_TABLES_ORDERED", () => {
       expect(orderOf(table)).toBeGreaterThan(-1);
     }
   });
+
+  it("restores client_payments before payment_allocations (FK parent first)", () => {
+    expect(orderOf("client_payments")).toBeLessThan(orderOf("payment_allocations"));
+  });
 });
 
 describe("normalizeTextFieldsForRestore", () => {
@@ -124,6 +128,14 @@ describe("restoreConflictKey", () => {
 
   it("keeps a normal PK when generated columns are not part of it", () => {
     expect(restoreConflictKey("client_payments", ["id"], ["net_amount"])).toEqual(["id"]);
+  });
+
+  it("uses payment_allocations UNIQUE key for identity PK", () => {
+    expect(restoreConflictKey("payment_allocations", ["id"], ["id"])).toEqual([
+      "payment_id",
+      "source_type",
+      "source_id",
+    ]);
   });
 
   it("returns no fake conflict key when no business UNIQUE exists", () => {

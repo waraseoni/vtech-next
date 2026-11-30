@@ -403,10 +403,10 @@ Owner ne 29 Nov 2026 ko meri sequencing recommendation accept ki: **pahle pendin
 
 ### 11.7 Safety rules (har payment step ke liye)
 
-- **`.env.local` = live DB — uspar koi read/write/change nahi.** Testing sirf `.env.local.test` (test DB) par.
+- **Current env reality (30 Nov 2026): `.env.local` = test DB (`gzop…`), `.env.local.vtech` = live DB (`rkly…`).** Live DB par koi read/write/change nahi — testing sirf `.env.local` par. Purane notes me `.env.local` live tha; ab wo label `.env.local.vtech` par hai.
 - Migration additive + insert-only backfill; koi payment delete/overwrite nahi.
 - `net_amount` generated column payload/RPC me kabhi nahi bhejna.
-- Feature flag se UI rollout control.
+- Feature flag se UI rollout control: `NEXT_PUBLIC_PAYMENT_ALLOCATIONS_UI=0` par naya UI hide, APIs/RLS unchanged.
 - `npm run verify:data` + typecheck + lint + tests + build.
 - Commit/push sirf owner confirmation ke baad.
 - WhatsApp mapping `3 → delivered` unchanged.
@@ -437,7 +437,7 @@ Owner ne Step B shuru karne ki ijazat di. **Koi migration/schema/RLS change nahi
 | 8   | `gemini-tools.ts` prompt + contract test ko valid enum/reference facts se sync                                         | ✅                   |
 | 9   | Gates: `verify:data`, typecheck, ESLint, Prettier, focused AI test, money tests, build, `git diff --check`             | ✅ green             |
 
-**DB access note:** enum verification ke liye sirf test DB (`.env.local.test`, ref `gzop...`) ka PostgREST OpenAPI schema pada gaya. Live DB (`.env.local`) par ek read-only connection attempt DNS fail ho gaya tha — koi query/insert/update/delete nahi hua.
+**DB access note (historical):** enum verification ke liye sirf test DB (`.env.local.test`, ref `gzop...`) ka PostgREST OpenAPI schema pada gaya. Us samay `.env.local` live DB tha aur uspar ek read-only connection attempt DNS fail ho gaya tha — koi query/insert/update/delete nahi hua. **Ab (30 Nov) `.env.local` test DB aur `.env.local.vtech` live DB hai; Step C ka schema verify bhi sirf `.env.local` par hua.**
 
 ---
 
