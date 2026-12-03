@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [1.92.0](https://github.com/waraseoni/vtech-next/compare/v1.91.1...v1.92.0) (2026-12-03)
+
+### Features
+
+* **expenses:** add recurring bills and shop-expense reconciliation ([cdaee96](https://github.com/waraseoni/vtech-next/commit/cdaee96584d10fb7a741c6b4351c10a721ccaf70))
+
+### Performance Improvements
+
+* shave boot/precache weight and stream staff seeds ([3f03fbc](https://github.com/waraseoni/vtech-next/commit/3f03fbc51264cc47174dead765fd374b9ddebf74))
+
 ## [1.91.1](https://github.com/waraseoni/vtech-next/compare/v1.91.0...v1.91.1) (2026-11-30)
 
 ### Bug Fixes
