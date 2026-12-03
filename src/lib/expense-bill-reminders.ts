@@ -83,9 +83,7 @@ export async function runExpenseBillReminders(
       {
         status: "pending",
         due_date: String(row.due_date ?? "").slice(0, 10),
-        reminder_pre_sent_at: row.reminder_pre_sent_at
-          ? String(row.reminder_pre_sent_at)
-          : null,
+        reminder_pre_sent_at: row.reminder_pre_sent_at ? String(row.reminder_pre_sent_at) : null,
         reminder_due_sent_at: row.reminder_due_sent_at ? String(row.reminder_due_sent_at) : null,
         reminder_overdue_sent_at: row.reminder_overdue_sent_at
           ? String(row.reminder_overdue_sent_at)

@@ -10,10 +10,7 @@ export default async function ProfilePage() {
 
   await requireStaffSeedAuth();
   return (
-    <SeedStream
-      promise={seedPromise}
-      fallback={<div className="p-8 text-center">Loading...</div>}
-    >
+    <SeedStream promise={seedPromise} fallback={<div className="p-8 text-center">Loading...</div>}>
       {(initial) => <ProfileClient initial={initial} />}
     </SeedStream>
   );

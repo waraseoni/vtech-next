@@ -1403,10 +1403,7 @@ export async function executeGeminiTool(
         paid_count: paid.length,
         paid_total:
           Math.round(
-            paid.reduce(
-              (sum, row) => sum + (Number(row.paid_amount) || amountOf(row)),
-              0
-            ) * 100
+            paid.reduce((sum, row) => sum + (Number(row.paid_amount) || amountOf(row)), 0) * 100
           ) / 100,
         bills: rows,
         note: "Recurring bills commitments hain; actual expense_list/P&L entry sirf Mark paid par banti hai. Due ≠ paid.",

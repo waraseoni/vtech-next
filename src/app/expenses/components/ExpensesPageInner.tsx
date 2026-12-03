@@ -580,11 +580,11 @@ export default function ExpensesPageInner({
       };
 
       if (!expenseForm.id && expenseForm.billId) {
-        const bill = pendingLinkBills.find(
-          (row) => String(row.id) === expenseForm.billId
-        );
+        const bill = pendingLinkBills.find((row) => String(row.id) === expenseForm.billId);
         if (!bill) {
-          throw new Error("Selected recurring bill nahi mila — list refresh karke dobara try karo.");
+          throw new Error(
+            "Selected recurring bill nahi mila — list refresh karke dobara try karo."
+          );
         }
         const res = await fetch("/api/expense-bills", {
           method: "POST",
@@ -771,148 +771,150 @@ export default function ExpensesPageInner({
 
       {/* KPI Summary Cards */}
       {tab !== "recurring" && (
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-        <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
-          <div className="flex items-center justify-between text-muted mb-0.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
-              {tab === "staff" ? "Staff Entries" : "Expenses"}
-            </span>
-            {tab === "staff" ? (
-              <UserRound size={13} className="text-blue-400" />
-            ) : (
-              <Receipt size={13} className="text-amber-400" />
-            )}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+          <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
+            <div className="flex items-center justify-between text-muted mb-0.5">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+                {tab === "staff" ? "Staff Entries" : "Expenses"}
+              </span>
+              {tab === "staff" ? (
+                <UserRound size={13} className="text-blue-400" />
+              ) : (
+                <Receipt size={13} className="text-amber-400" />
+              )}
+            </div>
+            <p className="text-base sm:text-lg font-black text-white tracking-tight">
+              {totals.count}
+            </p>
+            <p className="text-[9px] text-muted">Total records</p>
           </div>
-          <p className="text-base sm:text-lg font-black text-white tracking-tight">
-            {totals.count}
-          </p>
-          <p className="text-[9px] text-muted">Total records</p>
-        </div>
-        <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
-          <div className="flex items-center justify-between text-muted mb-0.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
-              {tab === "staff" ? "Total Payout" : "Total Spent"}
-            </span>
-            <IndianRupee size={13} className="text-red-400" />
+          <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
+            <div className="flex items-center justify-between text-muted mb-0.5">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+                {tab === "staff" ? "Total Payout" : "Total Spent"}
+              </span>
+              <IndianRupee size={13} className="text-red-400" />
+            </div>
+            <p className="text-base sm:text-lg font-black text-red-400 tracking-tight">
+              {money(totals.amount)}
+            </p>
+            <p className="text-[9px] text-muted">{tab === "staff" ? "Staff paid" : "Shop spent"}</p>
           </div>
-          <p className="text-base sm:text-lg font-black text-red-400 tracking-tight">
-            {money(totals.amount)}
-          </p>
-          <p className="text-[9px] text-muted">{tab === "staff" ? "Staff paid" : "Shop spent"}</p>
-        </div>
-        <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
-          <div className="flex items-center justify-between text-muted mb-0.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
-              From
-            </span>
-            <Calendar size={13} className="text-blue-400" />
+          <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
+            <div className="flex items-center justify-between text-muted mb-0.5">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+                From
+              </span>
+              <Calendar size={13} className="text-blue-400" />
+            </div>
+            <p className="text-sm sm:text-base font-black text-white tracking-tight">
+              {fmtDate(fromDate)}
+            </p>
+            <p className="text-[9px] text-muted">Start date</p>
           </div>
-          <p className="text-sm sm:text-base font-black text-white tracking-tight">
-            {fmtDate(fromDate)}
-          </p>
-          <p className="text-[9px] text-muted">Start date</p>
-        </div>
-        <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
-          <div className="flex items-center justify-between text-muted mb-0.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">To</span>
-            <Calendar size={13} className="text-teal-400" />
+          <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
+            <div className="flex items-center justify-between text-muted mb-0.5">
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+                To
+              </span>
+              <Calendar size={13} className="text-teal-400" />
+            </div>
+            <p className="text-sm sm:text-base font-black text-white tracking-tight">
+              {fmtDate(toDate)}
+            </p>
+            <p className="text-[9px] text-muted">End date</p>
           </div>
-          <p className="text-sm sm:text-base font-black text-white tracking-tight">
-            {fmtDate(toDate)}
-          </p>
-          <p className="text-[9px] text-muted">End date</p>
         </div>
-      </div>
       )}
 
       {/* Filter Toolbar */}
       {tab !== "recurring" && (
-      <div className="bg-panel border border-app rounded-2xl p-2.5 sm:p-3 shadow-sm">
-        <div className="grid gap-2 sm:gap-2.5 lg:items-end lg:grid-cols-[1fr_180px_180px_auto]">
-          <div className="relative">
-            <Search
-              size={12}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+        <div className="bg-panel border border-app rounded-2xl p-2.5 sm:p-3 shadow-sm">
+          <div className="grid gap-2 sm:gap-2.5 lg:items-end lg:grid-cols-[1fr_180px_180px_auto]">
+            <div className="relative">
+              <Search
+                size={12}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+              />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all placeholder:text-app [color-scheme:dark]"
+                placeholder={
+                  tab === "staff"
+                    ? "Staff name ya note search karo"
+                    : "Category ya remarks search karo"
+                }
+              />
+            </div>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="w-full px-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all [color-scheme:dark]"
             />
             <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all placeholder:text-app [color-scheme:dark]"
-              placeholder={
-                tab === "staff"
-                  ? "Staff name ya note search karo"
-                  : "Category ya remarks search karo"
-              }
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="w-full px-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all [color-scheme:dark]"
             />
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={tab === "staff" ? openCreateStaff : openCreateExpense}
+                className="inline-flex items-center gap-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-bold text-white transition-all shadow-sm active:scale-95"
+              >
+                <Plus size={12} /> Add
+              </button>
+              <button
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 px-3 py-2 bg-app hover:bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 hover:text-white transition-all shadow-sm active:scale-95"
+              >
+                <RotateCcw size={11} /> Reset
+              </button>
+            </div>
           </div>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="w-full px-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all [color-scheme:dark]"
-          />
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="w-full px-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all [color-scheme:dark]"
-          />
-          <div className="flex items-center gap-1.5">
+          {tab === "shop" && (
+            <div className="mt-2">
+              <SearchableSelect
+                value={categoryFilter || null}
+                options={categoryOptions.map((cat) => ({ id: cat, label: cat }))}
+                onSelect={(v) => setCategoryFilter(v)}
+                placeholder="All categories..."
+                searchPlaceholder="Category search karo..."
+                emptyText="Koi category nahi mili"
+                clearLabel="All Categories"
+              />
+            </div>
+          )}
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {[
+              { label: "Today", fn: applyToday },
+              { label: "This Month", fn: applyCurrentMonth },
+              { label: "7 Days", fn: applyLastSevenDays },
+            ].map(({ label, fn }) => (
+              <button
+                key={label}
+                onClick={fn}
+                className="px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
+              >
+                {label}
+              </button>
+            ))}
             <button
-              onClick={tab === "staff" ? openCreateStaff : openCreateExpense}
-              className="inline-flex items-center gap-1 px-3 py-2 bg-blue-600 hover:bg-blue-500 rounded-xl text-xs font-bold text-white transition-all shadow-sm active:scale-95"
+              onClick={() => shiftMonth(-1)}
+              className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
             >
-              <Plus size={12} /> Add
+              <ChevronLeft size={10} /> Prev
             </button>
             <button
-              onClick={resetFilters}
-              className="inline-flex items-center gap-1 px-3 py-2 bg-app hover:bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 hover:text-white transition-all shadow-sm active:scale-95"
+              onClick={() => shiftMonth(1)}
+              className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
             >
-              <RotateCcw size={11} /> Reset
+              Next <ChevronRight size={10} />
             </button>
           </div>
         </div>
-        {tab === "shop" && (
-          <div className="mt-2">
-            <SearchableSelect
-              value={categoryFilter || null}
-              options={categoryOptions.map((cat) => ({ id: cat, label: cat }))}
-              onSelect={(v) => setCategoryFilter(v)}
-              placeholder="All categories..."
-              searchPlaceholder="Category search karo..."
-              emptyText="Koi category nahi mili"
-              clearLabel="All Categories"
-            />
-          </div>
-        )}
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {[
-            { label: "Today", fn: applyToday },
-            { label: "This Month", fn: applyCurrentMonth },
-            { label: "7 Days", fn: applyLastSevenDays },
-          ].map(({ label, fn }) => (
-            <button
-              key={label}
-              onClick={fn}
-              className="px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            onClick={() => shiftMonth(-1)}
-            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
-          >
-            <ChevronLeft size={10} /> Prev
-          </button>
-          <button
-            onClick={() => shiftMonth(1)}
-            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-app hover:bg-panel-2 border border-app rounded-lg text-[10px] font-bold text-muted hover:text-white transition-all active:scale-95"
-          >
-            Next <ChevronRight size={10} />
-          </button>
-        </div>
-      </div>
       )}
 
       {err && (
@@ -1519,15 +1521,14 @@ export default function ExpensesPageInner({
                   </select>
                   {selectedLinkBill ? (
                     <p className="text-[10px] text-emerald-300 font-bold leading-relaxed">
-                      Save par bill paid hoga aur expense entry ek saath banegi. Category bill se
-                      li gayi hai.
+                      Save par bill paid hoga aur expense entry ek saath banegi. Category bill se li
+                      gayi hai.
                     </p>
                   ) : matchingLinkBills.length > 0 ? (
                     <div className="flex items-start justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2">
                       <p className="text-[10px] text-amber-200 font-bold leading-relaxed">
-                        Is category ka pending recurring bill hai (
-                        {matchingLinkBills[0].title}). Bill link karo, warna same kharcha do baar
-                        aa sakta hai.
+                        Is category ka pending recurring bill hai ({matchingLinkBills[0].title}).
+                        Bill link karo, warna same kharcha do baar aa sakta hai.
                       </p>
                       <button
                         type="button"

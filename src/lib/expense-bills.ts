@@ -193,10 +193,7 @@ export type BillInsert = {
   due_date: string;
 };
 
-export function buildBillInsert(
-  template: RecurringExpense,
-  period: string
-): BillInsert | null {
+export function buildBillInsert(template: RecurringExpense, period: string): BillInsert | null {
   if (!template.is_active || !templateDueInPeriod(template, period)) return null;
   return {
     recurring_id: template.id,
@@ -230,10 +227,7 @@ export function isBillOverdue(
  * 3 din overdue hone par.
  */
 export function reminderStageForBill(
-  bill: Pick<
-    ExpenseBill,
-    "status" | "due_date"
-  > & {
+  bill: Pick<ExpenseBill, "status" | "due_date"> & {
     reminder_pre_sent_at?: string | null;
     reminder_due_sent_at?: string | null;
     reminder_overdue_sent_at?: string | null;

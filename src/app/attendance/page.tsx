@@ -18,10 +18,7 @@ export default async function AttendancePage() {
   await requireStaffSeedAuth();
 
   return (
-    <SeedStream
-      promise={seedPromise}
-      fallback={<div className="p-8 text-center">Loading...</div>}
-    >
+    <SeedStream promise={seedPromise} fallback={<div className="p-8 text-center">Loading...</div>}>
       {(initial) => <AttendanceClient initial={initial} />}
     </SeedStream>
   );

@@ -38,7 +38,10 @@ function jsonError(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
-async function resolveManager(req: Request, opts: { mutating: boolean }): Promise<
+async function resolveManager(
+  req: Request,
+  opts: { mutating: boolean }
+): Promise<
   | { session: Session; supabase: Awaited<ReturnType<typeof getServerSupabase>> }
   | { error: NextResponse }
 > {
@@ -77,7 +80,10 @@ export async function GET(req: Request) {
       userId: resolved.session.userId,
       role: resolved.session.role,
     });
-    return NextResponse.json({ ok: true, data: payload }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { ok: true, data: payload },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     return jsonError(
       error instanceof Error ? error.message : "Recurring expense data load nahi hua.",
@@ -216,7 +222,10 @@ export async function POST(req: Request) {
       userId: session.userId,
       role: session.role,
     });
-    return NextResponse.json({ ok: true, data: payload }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { ok: true, data: payload },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Recurring expense action fail ho gaya.";
@@ -232,7 +241,5 @@ function positiveInt(value: unknown): number {
 }
 
 function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value
-  );
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }

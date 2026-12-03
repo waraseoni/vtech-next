@@ -241,7 +241,9 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
       },
     });
     if (ok) {
-      toast.success(templateForm.id ? "Recurring expense update ho gaya." : "Recurring expense add ho gaya.");
+      toast.success(
+        templateForm.id ? "Recurring expense update ho gaya." : "Recurring expense add ho gaya."
+      );
       setTemplateForm(null);
     }
   };
@@ -275,7 +277,8 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
   };
 
   const archiveTemplate = async (template: RecurringExpense) => {
-    if (!window.confirm(`"${template.title}" archive karein? Purane bills history me rahenge.`)) return;
+    if (!window.confirm(`"${template.title}" archive karein? Purane bills history me rahenge.`))
+      return;
     const ok = await runAction("archive-template", { id: template.id });
     if (ok) toast.success("Template archive ho gaya.");
   };
@@ -295,7 +298,11 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
       toast.error("Pehle pending bills paid ya skip karo.");
       return;
     }
-    if (!window.confirm(`${formatPeriodLabel(period)} close karein? Iske baad naye bills sirf next month se aayenge.`))
+    if (
+      !window.confirm(
+        `${formatPeriodLabel(period)} close karein? Iske baad naye bills sirf next month se aayenge.`
+      )
+    )
       return;
     const ok = await runAction("close-month", {});
     if (ok) toast.success("Month close ho gaya.");
@@ -324,7 +331,9 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
           <>
             <AlertTriangle className="text-amber-400 mx-auto" size={22} />
             <p className="text-sm text-white font-bold">Recurring expenses available nahi hain.</p>
-            <p className="text-[11px] text-muted">{error || "Migration apply hone ke baad ye tab chalega."}</p>
+            <p className="text-[11px] text-muted">
+              {error || "Migration apply hone ke baad ye tab chalega."}
+            </p>
           </>
         )}
       </div>
@@ -438,12 +447,13 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
           {data.month_close ? (
             <>
               <span className="text-emerald-400 font-bold">Month closed</span>{" "}
-              {formatExpenseDate(data.month_close.closed_at.slice(0, 10))} par. Reopen sirf admin/developer.
+              {formatExpenseDate(data.month_close.closed_at.slice(0, 10))} par. Reopen sirf
+              admin/developer.
             </>
           ) : summary.pending_count > 0 ? (
             <>
-              <span className="text-amber-400 font-bold">{summary.pending_count} pending</span> — inhe
-              paid ya skip karke month close karo.
+              <span className="text-amber-400 font-bold">{summary.pending_count} pending</span> —
+              inhe paid ya skip karke month close karo.
             </>
           ) : (
             "Sab fixed bills settle hain — month close kar sakte ho."
@@ -612,7 +622,9 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <p className="text-xs font-black text-app-2">{expenseMoney(bill.expected_amount)}</p>
+                    <p className="text-xs font-black text-app-2">
+                      {expenseMoney(bill.expected_amount)}
+                    </p>
                     {bill.status === "skipped" && !data.month_close && (
                       <button
                         onClick={() => void runAction("reopen-bill", { billId: bill.id })}
@@ -868,8 +880,8 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
               />
             </Field>
             <p className="text-[10px] text-muted bg-app border border-app rounded-xl p-2.5">
-              Isse <span className="text-white font-bold">expense_list</span> me actual entry banegi aur
-              bill paid ho jayega. Expected {expenseMoney(payForm.bill.expected_amount)}.
+              Isse <span className="text-white font-bold">expense_list</span> me actual entry banegi
+              aur bill paid ho jayega. Expected {expenseMoney(payForm.bill.expected_amount)}.
             </p>
             <div className="flex gap-2 pt-1">
               <button type="button" onClick={() => setPayForm(null)} className={cancelBtnCls}>
@@ -904,8 +916,8 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
               />
             </Field>
             <p className="text-[10px] text-muted">
-              Skip ka matlab expense nahi hua. Month close ke liye ye bill resolved mana jayega,
-              par P&L me amount nahi jayega.
+              Skip ka matlab expense nahi hua. Month close ke liye ye bill resolved mana jayega, par
+              P&L me amount nahi jayega.
             </p>
             <div className="flex gap-2 pt-1">
               <button type="button" onClick={() => setSkipForm(null)} className={cancelBtnCls}>
@@ -957,8 +969,8 @@ export default function RecurringExpensesPanel({ initial, initialPeriod, isAdmin
               ))
             )}
             <p className="text-[10px] text-muted pt-1">
-              Granted staff recurring bills manage kar sakta hai, par month close aur access
-              grant sirf admin/developer kar sakta hai.
+              Granted staff recurring bills manage kar sakta hai, par month close aur access grant
+              sirf admin/developer kar sakta hai.
             </p>
           </div>
         </Modal>
@@ -990,7 +1002,9 @@ function SummaryCard({
   return (
     <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
       <div className="flex items-center justify-between text-muted mb-0.5">
-        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">{label}</span>
+        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider">
+          {label}
+        </span>
         {icon}
       </div>
       <p className={`text-base sm:text-lg font-black tracking-tight ${tone}`}>{value}</p>
@@ -999,15 +1013,7 @@ function SummaryCard({
   );
 }
 
-function SectionTitle({
-  title,
-  count,
-  hint,
-}: {
-  title: string;
-  count: number;
-  hint: string;
-}) {
+function SectionTitle({ title, count, hint }: { title: string; count: number; hint: string }) {
   return (
     <div className="flex items-end justify-between gap-2 px-0.5">
       <div>
@@ -1020,15 +1026,7 @@ function SectionTitle({
   );
 }
 
-function EmptyCard({
-  icon,
-  title,
-  text,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text: string;
-}) {
+function EmptyCard({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) {
   return (
     <div className="bg-panel border border-app rounded-2xl p-6 text-center space-y-1.5">
       <div className="mx-auto w-fit">{icon}</div>

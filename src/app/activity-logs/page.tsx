@@ -20,10 +20,7 @@ export default async function ActivityLogsPage() {
   await requireStaffSeedAuth();
 
   return (
-    <SeedStream
-      promise={seedPromise}
-      fallback={<div className="p-8 text-center">Loading...</div>}
-    >
+    <SeedStream promise={seedPromise} fallback={<div className="p-8 text-center">Loading...</div>}>
       {(initial) => <ActivityLogsClient initial={initial} />}
     </SeedStream>
   );

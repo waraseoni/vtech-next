@@ -73,7 +73,9 @@ function mapBill(row: DbRow): ExpenseBill {
     expected_amount: num(row.expected_amount),
     due_date: String(row.due_date ?? "").slice(0, 10),
     status:
-      row.status === "paid" || row.status === "skipped" ? (row.status as "paid" | "skipped") : "pending",
+      row.status === "paid" || row.status === "skipped"
+        ? (row.status as "paid" | "skipped")
+        : "pending",
     paid_amount: row.paid_amount == null ? null : num(row.paid_amount),
     paid_on: row.paid_on ? String(row.paid_on).slice(0, 10) : null,
     paid_at: row.paid_at ? String(row.paid_at) : null,
@@ -396,11 +398,7 @@ async function assertBillPeriodOpen(supabase: Sb, billId: number): Promise<void>
   if (closed) throw new Error(`${period} closed hai — pehle month reopen karo.`);
 }
 
-export async function skipExpenseBill(
-  supabase: Sb,
-  billId: number,
-  reason: string
-): Promise<void> {
+export async function skipExpenseBill(supabase: Sb, billId: number, reason: string): Promise<void> {
   const trimmed = reason.trim();
   if (trimmed.length < 2) throw new Error("Skip reason required hai.");
   await assertBillPeriodOpen(supabase, billId);
@@ -449,7 +447,9 @@ export async function closeExpenseMonth(
     .eq("status", "pending");
   if (countError) throw countError;
   if ((count ?? 0) > 0) {
-    throw new Error(`${count} pending bill${count === 1 ? "" : "s"} resolve karo, phir month close karo.`);
+    throw new Error(
+      `${count} pending bill${count === 1 ? "" : "s"} resolve karo, phir month close karo.`
+    );
   }
 
   const { error } = await supabase.from("expense_month_close_list").upsert(
