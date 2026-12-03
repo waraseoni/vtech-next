@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.92.1](https://github.com/waraseoni/vtech-next/compare/v1.92.0...v1.92.1) (2026-12-03)
+
+### Bug Fixes
+
+* **ci:** make perf build budget tolerate missing serwist log line ([27874ea](https://github.com/waraseoni/vtech-next/commit/27874eaa5765c5d438f4cd0b387cf03908f2a2a4))
+
 ## [1.92.0](https://github.com/waraseoni/vtech-next/compare/v1.91.1...v1.92.0) (2026-12-03)
 
 ### Features
