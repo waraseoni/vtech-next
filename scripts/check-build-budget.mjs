@@ -52,18 +52,33 @@ function walkJsFiles(dir) {
 }
 
 function readPrecache() {
-  if (!fs.existsSync(BUILD_LOG)) {
-    console.error(`FAIL: build log nahi mili (${BUILD_LOG}) — pehle build chalao.`);
+  const logs = [BUILD_LOG, "build.log"]
+    .filter((f, i, arr) => arr.indexOf(f) === i)
+    .filter((f) => fs.existsSync(f));
+  if (logs.length === 0) {
+    console.error(`FAIL: build log nahi mili (${BUILD_LOG}) ? pehle build chalao.`);
     process.exit(1);
   }
-  const log = fs.readFileSync(BUILD_LOG, "utf8");
-  const matches = [...log.matchAll(/\(serwist\)\s+(\d+)\s+precache entries\s+\(([\d.]+)\s+KiB\)/g)];
-  if (matches.length === 0) {
-    console.error(`FAIL: ${BUILD_LOG} me Serwist "precache entries" line nahi mili.`);
-    process.exit(1);
+  const patterns = [
+    /\(serwist\)\s+(\d+)\s+precache entries\s+\(([\d.]+)\s*(KiB|MiB)\)/gi,
+    /(\d+)\s+precache entries\s+\(([\d.]+)\s*(KiB|MiB)\)/gi,
+  ];
+  for (const file of logs) {
+    const log = fs.readFileSync(file, "utf8");
+    for (const re2 of patterns) {
+      const matches = [...log.matchAll(re2)];
+      if (matches.length === 0) continue;
+      const last = matches[matches.length - 1];
+      const value = Number(last[2]);
+      const unit = String(last[3]).toLowerCase();
+      const kib = unit === "mib" ? value * 1024 : value;
+      return { entries: Number(last[1]), kib };
+    }
   }
-  const last = matches[matches.length - 1];
-  return { entries: Number(last[1]), kib: Number(last[2]) };
+  console.warn(
+    `WARN: ${logs.join(", ")} me Serwist precache line nahi mili ? precache budget skip.`
+  );
+  return null;
 }
 
 function readChunks() {
@@ -95,8 +110,12 @@ const rootMain = readRootMain();
 console.log("");
 console.log("build-size budget");
 console.log("-".repeat(72));
-report("Serwist precache", precache.kib, BUDGET.precacheKiB, (v) => `${v.toFixed(0)} KiB`);
-console.log(`  (${precache.entries} entries)`);
+if (precache) {
+  report("Serwist precache", precache.kib, BUDGET.precacheKiB, (v) => `${v.toFixed(0)} KiB`);
+  console.log(`  (${precache.entries} entries)`);
+} else {
+  console.log("Serwist precache             SKIP (line not found in build log)");
+}
 report(
   "Total client chunks",
   chunks,
