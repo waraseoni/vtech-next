@@ -82,7 +82,7 @@ h1{font-size:21px;font-weight:900;color:#fff;margin-bottom:4px}
 // ════════════════════════════════════════════════════════════
 // CONFIG — exact match with Supabase backup (verified field-by-field)
 // ════════════════════════════════════════════════════════════
-const TABLES=["system_info","job_id_counter","mechanic_list","client_list","product_list","service_list","suppliers","spare_supplier","inventory_list","lender_list","loan_payments","expense_list","transaction_list","transaction_products","transaction_services","transaction_images","client_loans","client_payments","payment_allocations","direct_sales","direct_sale_items","attendance_list","advance_payments","mechanic_salary_history","mechanic_commission_history","message_list","messages","wp_template_history","activity_logs","payment_reminders","bom_templates","client_contacts","job_required_parts","location_zones","location_racks","location_bins","location_boxes","locations","product_locations","purchase_orders","purchase_order_items","stock_adjustments","stock_counts","supplier_contacts","supplier_contact_persons","supplier_contact_phones","supplier_payments","brands","brand_job_counters","service_types","device_models","device_identifiers","staff_duty_schedule","user_passkeys"];
+const TABLES=["system_info","job_id_counter","mechanic_list","client_list","product_list","service_list","suppliers","spare_supplier","inventory_list","lender_list","loan_payments","expense_list","recurring_expense_list","expense_bill_list","expense_month_close_list","expense_access_list","transaction_list","transaction_products","transaction_services","transaction_images","client_loans","client_payments","payment_allocations","direct_sales","direct_sale_items","attendance_list","advance_payments","mechanic_salary_history","mechanic_commission_history","message_list","messages","wp_template_history","activity_logs","payment_reminders","bom_templates","client_contacts","job_required_parts","location_zones","location_racks","location_bins","location_boxes","locations","product_locations","purchase_orders","purchase_order_items","stock_adjustments","stock_counts","supplier_contacts","supplier_contact_persons","supplier_contact_phones","supplier_payments","brands","brand_job_counters","service_types","device_models","device_identifiers","staff_duty_schedule","user_passkeys"];
 
 // Auth/transient tables — convert me kabhi nahi aate (platform/auth-managed):
 // users, profiles, login_throttle, user_presence, push_subscriptions, sync_history (mirror-internal)
@@ -108,6 +108,8 @@ const INT_F={
   direct_sale_items:["id","sale_id","product_id","qty"],
   direct_sales:["id","mechanic_id","client_id","last_edited_by"],
   expense_list:["id"],
+  recurring_expense_list:["id","due_day"],
+  expense_bill_list:["id","recurring_id","expense_id"],
   inventory_list:["id","product_id","quantity"],
   job_id_counter:["id","last_job_id"],
   job_required_parts:["id","transaction_id","product_id","qty_needed","qty_received","status","supplier_id","created_by","purchase_order_id"],
@@ -155,6 +157,8 @@ const FLOAT_F={
   direct_sale_items:["price"],
   direct_sales:["total_amount"],
   expense_list:["amount"],
+  recurring_expense_list:["expected_amount"],
+  expense_bill_list:["expected_amount","paid_amount"],
   inventory_list:["purchase_cost","courier_charges"],
   lender_list:["loan_amount","interest_rate","emi_amount"],
   loan_payments:["amount_paid"],
@@ -190,6 +194,7 @@ const BOOL_F={
   brands:["is_authorized","is_active"],
   device_identifiers:["is_active"],
   device_models:["is_active"],
+  recurring_expense_list:["is_active"],
   service_types:["expects_fault","is_active"],
   client_contacts:["is_primary"],
   client_list:["login_allowed"],
@@ -218,9 +223,9 @@ const EMPTY_STR={
 };
 
 // Datetime format — ALL tables use +05:30 (IST) since MariaDB stored IST local time
-const WITH_TZ=new Set(["mechanic_list","product_list","service_list","suppliers","lender_list","mechanic_commission_history","transaction_list","client_list","client_loans","client_payments","payment_allocations","direct_sales","direct_sale_items","expense_list","inventory_list","loan_payments","mechanic_salary_history","attendance_list","advance_payments","message_list","messages","transaction_products","transaction_services","transaction_images","wp_template_history","activity_logs","payment_reminders","bom_templates","client_contacts","job_required_parts","location_zones","location_racks","location_bins","location_boxes","locations","product_locations","purchase_orders","purchase_order_items","stock_adjustments","stock_counts","supplier_contacts","supplier_contact_persons","supplier_contact_phones","supplier_payments","brands","brand_job_counters","service_types","device_models","device_identifiers","staff_duty_schedule","user_passkeys"]);
-const DATE_ONLY=new Set(["date_paid","payment_date","curr_date","stock_date","loan_date","start_date","effective_date","payment_due_date","eta","expected_date","received_date"]);
-const DT_FIELDS=new Set(["date_created","date_updated","date_completed","date_added","last_edited_date","created_at","changed_at","reminder_date","read_at","delivered_at","deleted_at","counted_at"]);
+const WITH_TZ=new Set(["mechanic_list","product_list","service_list","suppliers","lender_list","mechanic_commission_history","transaction_list","client_list","client_loans","client_payments","payment_allocations","direct_sales","direct_sale_items","expense_list","recurring_expense_list","expense_bill_list","expense_month_close_list","expense_access_list","inventory_list","loan_payments","mechanic_salary_history","attendance_list","advance_payments","message_list","messages","transaction_products","transaction_services","transaction_images","wp_template_history","activity_logs","payment_reminders","bom_templates","client_contacts","job_required_parts","location_zones","location_racks","location_bins","location_boxes","locations","product_locations","purchase_orders","purchase_order_items","stock_adjustments","stock_counts","supplier_contacts","supplier_contact_persons","supplier_contact_phones","supplier_payments","brands","brand_job_counters","service_types","device_models","device_identifiers","staff_duty_schedule","user_passkeys"]);
+const DATE_ONLY=new Set(["date_paid","payment_date","curr_date","stock_date","loan_date","start_date","end_date","due_date","paid_on","effective_date","payment_due_date","eta","expected_date","received_date"]);
+const DT_FIELDS=new Set(["date_created","date_updated","date_completed","date_added","last_edited_date","created_at","updated_at","changed_at","paid_at","closed_at","granted_at","reminder_pre_sent_at","reminder_due_sent_at","reminder_overdue_sent_at","reminder_date","read_at","delivered_at","deleted_at","counted_at"]);
 
 // Valid enums
 const VALID_PM=new Set(["Cash","PhonePe/GPay","UPI","Bank Transfer","Credit Card","Credit to Client"]);

@@ -3,6 +3,7 @@ import { todayIST } from "./dateUtils";
 import { pageAll } from "./fetch-all";
 import { buildDueMaps, balanceFromMaps } from "./client-due";
 import { deriveBillPaymentState } from "./payment-allocation";
+import { currentPeriodKey, isPeriodKey } from "./expense-bills";
 import { logger } from "@/lib/logger";
 
 type ToolParam = {
@@ -121,6 +122,7 @@ export const ADMIN_ONLY_TOOLS = new Set([
   "get_mechanic_performance",
   "get_financial_report",
   "get_expense_report",
+  "get_recurring_expense_status",
   "get_loan_status",
 ]);
 
@@ -156,7 +158,8 @@ PAYMENT ALLOCATIONS & DERIVED STATE (Step C):
 - Completed count = status in (2,3,5); billed/revenue = status=5 only (date_completed). Purana/stale note "paid + not delivered 7+ din" ab fallback context hai — jab applicable ho to 2 days ka existing fallback use karo, 7 din ka naya rule nahi.
 - Attendance: status 1 = Present, 3 = Half Day (<6 hours work). Salary = full days × daily_salary + half days × (daily_salary/2).
 - GST on bills: CGST 9% + SGST 9% = 18%.
-- Backup/restore: /backup se 4.0 JSON backup hota hai. Browser "Restore Now" 8 auth-linked tables (profiles, stock_counts, stock_adjustments, messages, push_subscriptions, user_presence, staff_geofence_permit, user_passkeys) aur RLS-only ai_providers ko default skip karta hai — inhe service-role "Admin Restore" se hi restore karein. Purane 3.x/2.x files warning ke saath padhte hain; removed-column default FAIL hai, sirf explicit override se strip hota hai. Generated identity PK (staff_duty_schedule.id, staff_geofence_permit.id) backup me nahi hota — dry-run aur upsert uski jagah business UNIQUE key (staff_duty_schedule: mechanic_id+effective_from) ya plain insert use karte hain; "PK missing" error generated column ke liye galat hai.
+- Recurring fixed expenses (rent, electricity, internet, CA fees): recurring_expense_list = templates; expense_bill_list = per-month bill instances (pending/paid/skipped). Due ≠ paid — P&L/expense_list me actual entry "Mark paid" par (ya Shop expense form me pending bill link karke) banti hai; direct expense_list insert se bill auto-settle nahi hota. Month close tabhi hota hai jab saare bills paid ya skip hon; close/reopen aur staff access grant sirf admin/developer kar sakte hain. Staff ko optional grant expense_access_list se milta hai. Page: /expenses?tab=recurring (admin-only by default).
+- Backup/restore: /backup se 4.0 JSON backup hota hai. Browser "Restore Now" auth-linked tables (profiles, stock_counts, stock_adjustments, messages, push_subscriptions, user_presence, staff_geofence_permit, user_passkeys, recurring_expense_list, expense_bill_list, expense_month_close_list, expense_access_list) aur RLS-only ai_providers ko default skip karta hai — inhe service-role "Admin Restore" se hi restore karein. Purane 3.x/2.x files warning ke saath padhte hain; removed-column default FAIL hai, sirf explicit override se strip hota hai. Generated identity PK (staff_duty_schedule.id, staff_geofence_permit.id) backup me nahi hota — dry-run aur upsert uski jagah business UNIQUE key (staff_duty_schedule: mechanic_id+effective_from) ya plain insert use karte hain; "PK missing" error generated column ke liye galat hai.
 
 FINANCIAL RULES:
 - Client balance = opening_balance + repair_billed (Delivered jobs, status 5 only) + direct_sales_billed − service_paid (payments without loan_id) + active_loan_given (Σ client loan total_payable, status 1) − loan_repaid (Σ payments with loan_id of an active loan).
@@ -184,6 +187,7 @@ NAVIGATION LINKS (in-app chat only):
   - Job → /jobs/{id}/view
   - Brand ke saare kaam → /jobs?brand={brand_id}  (legacy → /jobs?brand=untagged)
   - Product (inventory) → /inventory/{id}
+  - Recurring fixed expenses → /expenses?tab=recurring
   - Backup/Restore → /backup
   - Reports → /reports (ya specific report root)
   - Daily done → /reports/daily-done, Delivered → /reports/delivered, Requirement list → /reports/requirement-list
@@ -374,6 +378,26 @@ export const geminiTools: AiTool[] = [
         },
       },
       required: ["from", "to"],
+    },
+  },
+  {
+    name: "get_recurring_expense_status",
+    description:
+      "Admin only. Fetches recurring fixed-expense bills (rent, electricity, internet, CA fees) for one month — pending/paid/skipped status, pending and overdue totals. Recurring bills are commitments only; expense_list/P&L gets a row only when a bill is marked paid. Use for 'is month ke fixed bills', 'rent pending hai?', 'overdue bills'.",
+    parameters: {
+      type: "object",
+      properties: {
+        period: {
+          type: "string",
+          description:
+            "Month in YYYY-MM format (e.g. '2026-12'). Defaults to the current IST month.",
+        },
+        status: {
+          type: "string",
+          description: "Optional filter: pending, paid or skipped.",
+        },
+      },
+      required: [],
     },
   },
   {
@@ -1339,6 +1363,53 @@ export async function executeGeminiTool(
         by_category: Object.entries(byCat)
           .map(([category, amount]) => ({ category, amount }))
           .sort((a, b) => b.amount - a.amount),
+      };
+    }
+
+    if (name === "get_recurring_expense_status") {
+      const periodArg = String(args.period || "").trim();
+      const period = isPeriodKey(periodArg) ? periodArg : currentPeriodKey(todayIST());
+      const statusArg = String(args.status || "").trim();
+      let query = supabase
+        .from("expense_bill_list")
+        .select(
+          "id, recurring_id, title, category, expected_amount, due_date, status, paid_amount, paid_on, skip_reason"
+        )
+        .eq("period_key", period)
+        .order("due_date", { ascending: true });
+      if (statusArg === "pending" || statusArg === "paid" || statusArg === "skipped") {
+        query = query.eq("status", statusArg);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+
+      const rows = (data || []) as Array<{
+        expected_amount?: number | string | null;
+        paid_amount?: number | string | null;
+        due_date?: string | null;
+        status?: string | null;
+      }>;
+      const today = todayIST();
+      const pending = rows.filter((row) => row.status === "pending");
+      const paid = rows.filter((row) => row.status === "paid");
+      const amountOf = (row: { expected_amount?: number | string | null }) =>
+        Number(row.expected_amount) || 0;
+      return {
+        period,
+        pending_count: pending.length,
+        pending_total: Math.round(pending.reduce((sum, row) => sum + amountOf(row), 0) * 100) / 100,
+        overdue_count: pending.filter((row) => String(row.due_date || "").slice(0, 10) < today)
+          .length,
+        paid_count: paid.length,
+        paid_total:
+          Math.round(
+            paid.reduce(
+              (sum, row) => sum + (Number(row.paid_amount) || amountOf(row)),
+              0
+            ) * 100
+          ) / 100,
+        bills: rows,
+        note: "Recurring bills commitments hain; actual expense_list/P&L entry sirf Mark paid par banti hai. Due ≠ paid.",
       };
     }
 

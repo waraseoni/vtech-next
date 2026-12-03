@@ -21,6 +21,8 @@ export const RESET_SEQUENCE_TABLES = [
   "inventory_list",
   "lender_list",
   "expense_list",
+  "recurring_expense_list",
+  "expense_bill_list",
   "transaction_list",
   "client_loans",
   "client_payments",

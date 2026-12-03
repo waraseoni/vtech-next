@@ -18,6 +18,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Repeat,
   RotateCcw,
   Save,
   Search,
@@ -29,8 +30,11 @@ import {
   X,
   Calendar,
   FileText,
+  Link2,
   Truck,
 } from "lucide-react";
+import { periodKeyOf, type ExpenseBill, type ExpenseBillsPayload } from "@/lib/expense-bills";
+import RecurringExpensesPanel from "./RecurringExpensesPanel";
 
 type ExpenseForm = {
   id: number | null;
@@ -38,6 +42,8 @@ type ExpenseForm = {
   amount: string;
   remarks: string;
   date: string;
+  /** Optional pending recurring bill settle link (create only). */
+  billId: string;
 };
 
 type StaffPaymentForm = {
@@ -48,7 +54,7 @@ type StaffPaymentForm = {
   reason: string;
 };
 
-type TabId = "staff" | "shop";
+type TabId = "staff" | "shop" | "recurring";
 
 function monthRangeFrom(base: string, diff = 0) {
   const date = parseISTDate(base);
@@ -68,6 +74,7 @@ const emptyExpenseForm = (): ExpenseForm => ({
   amount: "",
   remarks: "",
   date: todayIST(),
+  billId: "",
 });
 
 const emptyStaffForm = (): StaffPaymentForm => ({
@@ -164,6 +171,9 @@ type ExpensesPageProps = {
   initialStaffPayments: AdvancePayment[];
   initialShopExpenses: Expense[];
   initialSupplierMap: SupplierMap;
+  initialRecurring: ExpenseBillsPayload | null;
+  canManageExpenses: boolean;
+  isExpenseAdmin: boolean;
 };
 
 export default function ExpensesPageInner({
@@ -171,11 +181,25 @@ export default function ExpensesPageInner({
   initialStaffPayments,
   initialShopExpenses,
   initialSupplierMap,
+  initialRecurring,
+  canManageExpenses,
+  isExpenseAdmin,
 }: ExpensesPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const currentQuery = searchParams.toString();
-  const urlTab = searchParams.get("tab") === "shop" ? "shop" : "staff";
+  const requestedTab = searchParams.get("tab");
+  const urlPeriod = searchParams.get("period") || undefined;
+  const initialRecurringForPeriod =
+    initialRecurring && (!urlPeriod || urlPeriod === initialRecurring.period)
+      ? initialRecurring
+      : null;
+  const urlTab: TabId =
+    requestedTab === "shop"
+      ? "shop"
+      : requestedTab === "recurring" && canManageExpenses
+        ? "recurring"
+        : "staff";
   const urlSearch = searchParams.get("q") || "";
   const urlFrom = searchParams.get("from") || startOfMonthIST();
   const urlTo = searchParams.get("to") || todayIST();
@@ -199,6 +223,8 @@ export default function ExpensesPageInner({
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [staffForm, setStaffForm] = useState<StaffPaymentForm>(emptyStaffForm());
   const [expenseForm, setExpenseForm] = useState<ExpenseForm>(emptyExpenseForm());
+  const [linkBills, setLinkBills] = useState<ExpenseBill[]>([]);
+  const [linkBillsLoading, setLinkBillsLoading] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -276,6 +302,55 @@ export default function ExpensesPageInner({
       router.replace(next ? `?${next}` : "?", { scroll: false });
     }
   }, [router, currentQuery, tab, search, fromDate, toDate]);
+
+  // Shop expense create me pending recurring bill link — double entry se bachne ke liye.
+  useEffect(() => {
+    if (!expenseModalOpen) {
+      setLinkBills([]);
+      setLinkBillsLoading(false);
+      return;
+    }
+    if (!canManageExpenses || expenseForm.id || expenseForm.billId) {
+      setLinkBillsLoading(false);
+      return;
+    }
+
+    const period = periodKeyOf(expenseForm.date || todayIST());
+    if (initialRecurring && initialRecurring.period === period) {
+      setLinkBills(initialRecurring.bills);
+    }
+
+    let cancelled = false;
+    setLinkBillsLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/expense-bills?period=${encodeURIComponent(period)}`, {
+          cache: "no-store",
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          data?: ExpenseBillsPayload;
+          error?: string;
+        };
+        if (!res.ok) throw new Error(json.error || "Recurring bills load nahi hue.");
+        if (!cancelled && json.data) setLinkBills(json.data.bills);
+      } catch {
+        // Link UI optional hai — fail ho to normal shop expense flow chalta rahe.
+      } finally {
+        if (!cancelled) setLinkBillsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    expenseModalOpen,
+    canManageExpenses,
+    expenseForm.id,
+    expenseForm.date,
+    expenseForm.billId,
+    initialRecurring,
+  ]);
 
   const mechanicById = useMemo(() => {
     const map = new Map<number, Mechanic>();
@@ -374,12 +449,13 @@ export default function ExpensesPageInner({
     setToDate(range.to);
   };
 
-  const closeModals = () => {
-    if (saving) return;
+  const closeModals = (force = false) => {
+    if (saving && force !== true) return;
     setStaffModalOpen(false);
     setExpenseModalOpen(false);
     setStaffForm(emptyStaffForm());
     setExpenseForm(emptyExpenseForm());
+    setLinkBills([]);
   };
 
   const openCreateStaff = () => {
@@ -399,17 +475,20 @@ export default function ExpensesPageInner({
   };
 
   const openCreateExpense = () => {
+    setLinkBills([]);
     setExpenseForm(emptyExpenseForm());
     setExpenseModalOpen(true);
   };
 
   const openEditExpense = (expense: Expense) => {
+    setLinkBills([]);
     setExpenseForm({
       id: expense.id,
       category: expense.category,
       amount: String(Number(expense.amount || 0)),
       remarks: expense.remarks || "",
       date: String(expense.date_created).slice(0, 10),
+      billId: "",
     });
     setExpenseModalOpen(true);
   };
@@ -445,7 +524,7 @@ export default function ExpensesPageInner({
         toast.success("Staff payment save ho gaya.");
       }
 
-      closeModals();
+      closeModals(true);
       await loadData();
     } catch (error) {
       console.error("staff payment save error:", error);
@@ -453,6 +532,34 @@ export default function ExpensesPageInner({
     } finally {
       setSaving(false);
     }
+  };
+
+  const pendingLinkBills = useMemo(
+    () => linkBills.filter((bill) => bill.status === "pending"),
+    [linkBills]
+  );
+  const selectedLinkBill =
+    pendingLinkBills.find((bill) => String(bill.id) === expenseForm.billId) ?? null;
+  const matchingLinkBills = useMemo(() => {
+    if (expenseForm.id || expenseForm.billId) return [];
+    const category = expenseForm.category.trim().toLowerCase();
+    if (!category) return [];
+    return pendingLinkBills.filter((bill) => bill.category.trim().toLowerCase() === category);
+  }, [pendingLinkBills, expenseForm.id, expenseForm.billId, expenseForm.category]);
+
+  const selectLinkBill = (billId: string) => {
+    const bill = pendingLinkBills.find((row) => String(row.id) === billId);
+    if (!bill) {
+      setExpenseForm((prev) => ({ ...prev, billId: "" }));
+      return;
+    }
+    setExpenseForm((prev) => ({
+      ...prev,
+      billId,
+      category: bill.category,
+      amount: String(Number(bill.expected_amount || 0)),
+      remarks: prev.remarks.trim() ? prev.remarks : `${bill.title} · ${bill.period_key}`,
+    }));
   };
 
   const saveExpense = async (e: React.FormEvent) => {
@@ -472,6 +579,34 @@ export default function ExpensesPageInner({
         date_created: `${expenseForm.date}T12:00:00+05:30`,
       };
 
+      if (!expenseForm.id && expenseForm.billId) {
+        const bill = pendingLinkBills.find(
+          (row) => String(row.id) === expenseForm.billId
+        );
+        if (!bill) {
+          throw new Error("Selected recurring bill nahi mila — list refresh karke dobara try karo.");
+        }
+        const res = await fetch("/api/expense-bills", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "pay",
+            period: bill.period_key,
+            billId: bill.id,
+            amount,
+            paidOn: expenseForm.date,
+            remarks: expenseForm.remarks.trim() || null,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) throw new Error(json.error || "Recurring bill pay nahi hua.");
+        toast.success("Recurring bill paid — expense entry bhi ban gayi.");
+        closeModals(true);
+        await loadData();
+        router.refresh();
+        return;
+      }
+
       if (expenseForm.id) {
         const { error } = await supabase
           .from("expense_list")
@@ -485,11 +620,11 @@ export default function ExpensesPageInner({
         toast.success("Shop expense save ho gaya.");
       }
 
-      closeModals();
+      closeModals(true);
       await loadData();
     } catch (error) {
       console.error("expense save error:", error);
-      toast.error("Shop expense save nahi hua.");
+      toast.error(error instanceof Error ? error.message : "Shop expense save nahi hua.");
     } finally {
       setSaving(false);
     }
@@ -543,13 +678,15 @@ export default function ExpensesPageInner({
                 Pay Outs
               </h1>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                {dateRangeLabel}
+                {tab === "recurring" ? "Fixed bills" : dateRangeLabel}
               </span>
             </div>
             <p className="text-[10px] sm:text-[11px] text-muted font-medium">
               {tab === "staff"
                 ? "Staff payments & advances tracking"
-                : "Shop expenses & category management"}
+                : tab === "shop"
+                  ? "Shop expenses & category management"
+                  : "Recurring bills, month-close checklist aur reminders"}
             </p>
           </div>
         </div>
@@ -592,20 +729,48 @@ export default function ExpensesPageInner({
                 {filteredShopExpenses.length}
               </span>
             </button>
+            {canManageExpenses && (
+              <button
+                onClick={() => setTab("recurring")}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+                  tab === "recurring"
+                    ? "bg-violet-600 text-white shadow-sm shadow-violet-600/30"
+                    : "text-muted hover:text-app-2"
+                }`}
+                title="Recurring fixed expenses"
+              >
+                <Repeat size={12} />
+                <span className="hidden sm:inline">Recurring</span>
+                {initialRecurring && initialRecurring.summary.pending_count > 0 && (
+                  <span
+                    className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
+                      tab === "recurring"
+                        ? "bg-white/20 text-white"
+                        : "bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    {initialRecurring.summary.pending_count}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
-          <button
-            onClick={() => loadData()}
-            disabled={loading}
-            title="Refresh Data"
-            className="p-1.5 bg-app hover:bg-panel-2 border border-app rounded-xl text-muted hover:text-white transition-all disabled:opacity-50 flex-shrink-0"
-          >
-            <RefreshCw size={13} className={loading ? "animate-spin text-blue-400" : ""} />
-          </button>
+          {tab !== "recurring" && (
+            <button
+              onClick={() => loadData()}
+              disabled={loading}
+              title="Refresh Data"
+              className="p-1.5 bg-app hover:bg-panel-2 border border-app rounded-xl text-muted hover:text-white transition-all disabled:opacity-50 flex-shrink-0"
+            >
+              <RefreshCw size={13} className={loading ? "animate-spin text-blue-400" : ""} />
+            </button>
+          )}
         </div>
       </div>
 
       {/* KPI Summary Cards */}
+      {tab !== "recurring" && (
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
         <div className="bg-panel border border-app rounded-xl p-2.5 sm:p-3 shadow-sm">
           <div className="flex items-center justify-between text-muted mb-0.5">
@@ -658,8 +823,10 @@ export default function ExpensesPageInner({
           <p className="text-[9px] text-muted">End date</p>
         </div>
       </div>
+      )}
 
       {/* Filter Toolbar */}
+      {tab !== "recurring" && (
       <div className="bg-panel border border-app rounded-2xl p-2.5 sm:p-3 shadow-sm">
         <div className="grid gap-2 sm:gap-2.5 lg:items-end lg:grid-cols-[1fr_180px_180px_auto]">
           <div className="relative">
@@ -746,6 +913,7 @@ export default function ExpensesPageInner({
           </button>
         </div>
       </div>
+      )}
 
       {err && (
         <div className="bg-panel border border-red-500/30 rounded-2xl p-3 text-sm text-red-400 font-bold">
@@ -754,7 +922,13 @@ export default function ExpensesPageInner({
       )}
 
       {/* Content Area */}
-      {tab === "staff" ? (
+      {tab === "recurring" ? (
+        <RecurringExpensesPanel
+          initial={initialRecurringForPeriod}
+          initialPeriod={urlPeriod ?? initialRecurring?.period}
+          isAdmin={isExpenseAdmin}
+        />
+      ) : tab === "staff" ? (
         <>
           {/* DESKTOP TABLE */}
           <div className="hidden md:block bg-panel border border-app rounded-2xl overflow-hidden shadow-lg w-full">
@@ -1137,7 +1311,7 @@ export default function ExpensesPageInner({
                 </div>
               </div>
               <button
-                onClick={closeModals}
+                onClick={() => closeModals()}
                 className="w-7 h-7 rounded-lg bg-panel border border-app text-muted hover:text-white flex items-center justify-center transition-colors"
               >
                 <X size={14} />
@@ -1202,7 +1376,7 @@ export default function ExpensesPageInner({
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={closeModals}
+                  onClick={() => closeModals()}
                   className="flex-1 py-2.5 bg-app hover:bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 hover:text-white transition-all active:scale-95"
                 >
                   Cancel
@@ -1244,7 +1418,7 @@ export default function ExpensesPageInner({
                 </div>
               </div>
               <button
-                onClick={closeModals}
+                onClick={() => closeModals()}
                 className="w-7 h-7 rounded-lg bg-panel border border-app text-muted hover:text-white flex items-center justify-center transition-colors"
               >
                 <X size={14} />
@@ -1261,7 +1435,8 @@ export default function ExpensesPageInner({
                   onChange={(e) =>
                     setExpenseForm((prev) => ({ ...prev, category: e.target.value }))
                   }
-                  className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-blue-500/60 transition-all placeholder:text-app [color-scheme:dark]"
+                  disabled={!!expenseForm.billId}
+                  className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-blue-500/60 transition-all placeholder:text-app disabled:opacity-70 [color-scheme:dark]"
                   placeholder="Rent, travel, office, material..."
                 />
                 <datalist id="expense-categories">
@@ -1277,7 +1452,7 @@ export default function ExpensesPageInner({
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
-                    Amount
+                    {expenseForm.billId ? "Actual amount" : "Amount"}
                   </span>
                   <input
                     type="number"
@@ -1292,16 +1467,84 @@ export default function ExpensesPageInner({
                 </label>
                 <label className="block">
                   <span className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
-                    Date
+                    {expenseForm.billId ? "Payment date" : "Date"}
                   </span>
                   <input
                     type="date"
                     value={expenseForm.date}
-                    onChange={(e) => setExpenseForm((prev) => ({ ...prev, date: e.target.value }))}
+                    onChange={(e) =>
+                      setExpenseForm((prev) => ({
+                        ...prev,
+                        date: e.target.value,
+                        billId:
+                          periodKeyOf(e.target.value || todayIST()) ===
+                          periodKeyOf(prev.date || todayIST())
+                            ? prev.billId
+                            : "",
+                      }))
+                    }
                     className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-blue-500/60 transition-all [color-scheme:dark]"
                   />
                 </label>
               </div>
+
+              {!expenseForm.id && canManageExpenses && (
+                <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-violet-300">
+                      <Link2 size={11} /> Recurring bill
+                    </span>
+                    {linkBillsLoading && (
+                      <Loader2 size={11} className="animate-spin text-violet-300" />
+                    )}
+                  </div>
+                  <select
+                    value={expenseForm.billId}
+                    onChange={(e) => selectLinkBill(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-app border border-app rounded-lg text-xs text-white outline-none focus:border-violet-500/60 [color-scheme:dark]"
+                  >
+                    <option value="">
+                      {linkBillsLoading && pendingLinkBills.length === 0
+                        ? "Recurring bills load ho rahe hain…"
+                        : pendingLinkBills.length === 0
+                          ? "Is month koi pending recurring bill nahi"
+                          : "Koi bill link nahi — normal expense"}
+                    </option>
+                    {pendingLinkBills.map((bill) => (
+                      <option key={bill.id} value={bill.id}>
+                        {bill.title} · {bill.period_key} ·{" "}
+                        {money(Number(bill.expected_amount || 0))}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedLinkBill ? (
+                    <p className="text-[10px] text-emerald-300 font-bold leading-relaxed">
+                      Save par bill paid hoga aur expense entry ek saath banegi. Category bill se
+                      li gayi hai.
+                    </p>
+                  ) : matchingLinkBills.length > 0 ? (
+                    <div className="flex items-start justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-2">
+                      <p className="text-[10px] text-amber-200 font-bold leading-relaxed">
+                        Is category ka pending recurring bill hai (
+                        {matchingLinkBills[0].title}). Bill link karo, warna same kharcha do baar
+                        aa sakta hai.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => selectLinkBill(String(matchingLinkBills[0].id))}
+                        className="flex-shrink-0 px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-500/30 text-[9px] font-bold text-amber-100 hover:bg-amber-500/30 transition-all"
+                      >
+                        Link
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-muted leading-relaxed">
+                      Optional — agar ye kharcha kisi pending fixed bill ka hai to yahin link karo.
+                      Warna normal expense ke roop me save hoga.
+                    </p>
+                  )}
+                </div>
+              )}
               <label className="block">
                 <span className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
                   Remarks
@@ -1317,7 +1560,7 @@ export default function ExpensesPageInner({
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={closeModals}
+                  onClick={() => closeModals()}
                   className="flex-1 py-2.5 bg-app hover:bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 hover:text-white transition-all active:scale-95"
                 >
                   Cancel

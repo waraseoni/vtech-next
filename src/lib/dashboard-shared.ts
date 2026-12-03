@@ -8,6 +8,7 @@
 // chip colors isi se dikhata hai — dono jagah ek hi source of truth.
 
 import type { WaitingSummary } from "./requiredParts";
+import type { ExpenseBillsWidgetData } from "./expense-bills";
 
 export type Profile = { full_name: string; role: string };
 
@@ -56,6 +57,8 @@ export type DashboardInitialData = {
   recentPayments: RecentPayment[];
   lowStockItems: LowStockItem[];
   waitingSummary: WaitingSummary;
+  /** Manager-only fixed-bill strip; null/missing when migration/grants absent. */
+  recurringExpenses?: ExpenseBillsWidgetData | null;
 };
 
 export const STATUS_META = [

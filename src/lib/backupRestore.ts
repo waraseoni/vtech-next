@@ -53,7 +53,12 @@ export const BACKUP_TABLES_ORDERED: RestoreTableOrder[] = [
   { table: "loan_payments", order: 4 },
   // expense_list.supplier_payment_id → supplier_payments(id); parent pehle
   { table: "supplier_payments", order: 4 },
+  { table: "recurring_expense_list", order: 4 },
   { table: "expense_list", order: 4 },
+  // expense_bill_list.expense_id → expense_list(id), recurring_id → template.
+  { table: "expense_bill_list", order: 4 },
+  { table: "expense_month_close_list", order: 4 },
+  { table: "expense_access_list", order: 4 },
   // Step 5: Transactions (main job table — parent of transaction sub-tables)
   { table: "transaction_list", order: 5 },
   // Step 6: Transaction sub-tables + required parts + client finance

@@ -13,12 +13,16 @@ export const AUTH_LINKED_TABLES = [
   "user_presence",
   "staff_geofence_permit",
   "user_passkeys",
+  "recurring_expense_list",
+  "expense_bill_list",
+  "expense_month_close_list",
+  "expense_access_list",
 ] as const;
 
 export type AuthLinkedTable = (typeof AUTH_LINKED_TABLES)[number];
 
 /**
- * Browser restore se skip hone wali tables. 8 auth-linked tables ko service-role +
+ * Browser restore se skip hone wali tables. Auth-linked tables ko service-role +
  * UUID remap chahiye; `ai_providers` RLS-only hai aur browser se read/write nahi hoti.
  * Ye tables protected rehti hain — unhe neeche "Admin Restore" section se restore karein.
  */
@@ -39,6 +43,10 @@ export const AUTH_TABLE_PK: Record<AuthLinkedTable, string[]> = {
   user_presence: ["user_id"],
   staff_geofence_permit: ["id"],
   user_passkeys: ["id"],
+  recurring_expense_list: ["id"],
+  expense_bill_list: ["id"],
+  expense_month_close_list: ["period_key"],
+  expense_access_list: ["user_id"],
 };
 
 /** Har table me purane project se aane wale UUID columns. */
@@ -51,6 +59,10 @@ export const AUTH_UUID_COLUMNS: Record<AuthLinkedTable, string[]> = {
   user_presence: ["user_id"],
   staff_geofence_permit: ["user_id", "granted_by"],
   user_passkeys: ["user_id"],
+  recurring_expense_list: ["created_by", "updated_by"],
+  expense_bill_list: ["paid_by", "updated_by"],
+  expense_month_close_list: ["closed_by"],
+  expense_access_list: ["user_id", "granted_by"],
 };
 
 /** `generated always as identity` — server insert par id nahi bhejna. */
@@ -63,6 +75,10 @@ export const AUTH_GENERATED_COLUMNS: Record<AuthLinkedTable, string[]> = {
   user_presence: [],
   staff_geofence_permit: ["id"],
   user_passkeys: [],
+  recurring_expense_list: [],
+  expense_bill_list: [],
+  expense_month_close_list: [],
+  expense_access_list: [],
 };
 
 /** Backup rows me se sirf live schema me maujood columns rakho (drift-safe). */

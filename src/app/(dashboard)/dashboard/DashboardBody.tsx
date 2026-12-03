@@ -250,6 +250,7 @@ export default function DashboardBody({ initial }: { initial: DashboardInitialDa
   const recentPayments = initial.recentPayments;
   const lowStockItems = initial.lowStockItems;
   const waitingSummary = initial.waitingSummary;
+  const recurringExpenses = initial.recurringExpenses ?? null;
 
   // ── AUTH CHECK ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -817,6 +818,45 @@ export default function DashboardBody({ initial }: { initial: DashboardInitialDa
                   {waitingSummary.waitingParts} spares ({waitingSummary.waitingCount} waiting ·{" "}
                   {waitingSummary.orderedCount} ordered) · oldest: {waitingSummary.oldestDays}d
                   {waitingSummary.oldestJobId ? ` (Job ${waitingSummary.oldestJobId})` : ""}
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={15} className="text-muted flex-shrink-0" />
+          </div>
+        </Link>
+      )}
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━ RECURRING BILLS (manager-only) */}
+      {recurringExpenses && recurringExpenses.pending_count > 0 && (
+        <Link
+          href={`/expenses?tab=recurring&period=${recurringExpenses.period_key}`}
+          className="no-underline block mt-3"
+        >
+          <div
+            className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 hover:brightness-110 transition-all duration-200 cursor-pointer ${
+              recurringExpenses.overdue_count > 0
+                ? "border-red-500/40 bg-red-500/10"
+                : "border-violet-500/40 bg-violet-500/10"
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`p-2 rounded-xl flex-shrink-0 ${
+                  recurringExpenses.overdue_count > 0 ? "text-red-400" : "text-violet-400"
+                }`}
+              >
+                <CalendarClock size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-[0.15em] text-muted-2 dark:text-muted">
+                  Recurring expenses · {recurringExpenses.pending_count} pending
+                </p>
+                <p className="text-sm font-bold text-app dark:text-app-2 mt-0.5 truncate">
+                  {inr(recurringExpenses.pending_amount)} fixed bills ·{" "}
+                  {recurringExpenses.overdue_count > 0
+                    ? `${recurringExpenses.overdue_count} overdue`
+                    : `${recurringExpenses.period_key} due`}
+                  {recurringExpenses.items[0] ? ` · next: ${recurringExpenses.items[0].title}` : ""}
                 </p>
               </div>
             </div>

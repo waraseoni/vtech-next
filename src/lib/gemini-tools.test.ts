@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   brandRows: [] as Record<string, unknown>[],
   allocations: [] as Record<string, unknown>[],
+  billRows: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -24,7 +25,9 @@ vi.mock("@supabase/supabase-js", () => ({
             ? fx.brandRows
             : table === "payment_allocations"
               ? fx.allocations
-              : [];
+              : table === "expense_bill_list"
+                ? fx.billRows
+                : [];
       fx.tables.push(table);
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn((columns: string) => {
@@ -86,6 +89,7 @@ beforeEach(() => {
   fx.rows = [{ ...brandRow }];
   fx.brandRows = [];
   fx.allocations = [];
+  fx.billRows = [];
 });
 
 describe("AI search awareness", () => {
@@ -167,6 +171,72 @@ describe("AI backup/restore awareness", () => {
     expect(prompt).toContain("removed-column");
     expect(prompt).toContain("Generated identity PK");
     expect(prompt).toContain("mechanic_id+effective_from");
+  });
+});
+
+// Recurring expenses — due ≠ paid contract (prompt + schema + executor).
+describe("AI recurring expense awareness", () => {
+  it("prompt due vs paid, month-close aur route batata hai", () => {
+    const prompt = buildSystemPrompt("admin");
+
+    expect(prompt).toContain("expense_bill_list");
+    expect(prompt).toContain("Due ≠ paid");
+    expect(prompt).toContain("expense_access_list");
+    expect(prompt).toContain("/expenses?tab=recurring");
+    expect(prompt).toContain("recurring_expense_list");
+    expect(prompt).toContain("Shop expense form");
+    expect(prompt).toContain("direct expense_list insert se bill auto-settle nahi");
+  });
+
+  it("tool schema supports period/status and executor filters that month", async () => {
+    const tool = geminiTools.find((t) => t.name === "get_recurring_expense_status");
+    expect(tool?.description).toContain("Admin only");
+    expect(tool?.parameters.properties.period.description).toContain("YYYY-MM");
+
+    fx.billRows = [
+      {
+        id: 1,
+        recurring_id: 9,
+        title: "Shop rent",
+        category: "Rent",
+        expected_amount: 10000,
+        due_date: "2026-12-01",
+        status: "pending",
+        paid_amount: null,
+        paid_on: null,
+        skip_reason: null,
+      },
+      {
+        id: 2,
+        recurring_id: 10,
+        title: "Internet",
+        category: "Internet",
+        expected_amount: 1200,
+        due_date: "2026-12-05",
+        status: "paid",
+        paid_amount: 1200,
+        paid_on: "2026-12-03",
+        skip_reason: null,
+      },
+    ];
+
+    const out = await executeGeminiTool(
+      { name: "get_recurring_expense_status", args: { period: "2026-12" } },
+      "admin"
+    );
+    expect(out.period).toBe("2026-12");
+    expect(out.pending_count).toBe(1);
+    expect(out.pending_total).toBe(10000);
+    expect(out.paid_total).toBe(1200);
+    expect(fx.eqs).toContainEqual(["period_key", "2026-12"]);
+  });
+
+  it("blocks staff from the admin-only tool", async () => {
+    const out = await executeGeminiTool(
+      { name: "get_recurring_expense_status", args: {} },
+      "staff"
+    );
+    expect(String(out.error)).toContain("sirf Admin");
   });
 });
 

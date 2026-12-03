@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   AUTH_LINKED_TABLES,
+  AUTH_TABLE_PK,
+  AUTH_UUID_COLUMNS,
   BROWSER_RESTORE_SKIP_TABLES,
   isBrowserRestoreSkipped,
   buildAuthUuidRemap,
@@ -117,7 +119,7 @@ describe("filterRowsToColumns", () => {
 });
 
 describe("AUTH_LINKED_TABLES", () => {
-  it("covers all eight tables that failed in the 26 Nov report", () => {
+  it("covers the reported auth tables plus recurring-expense tables", () => {
     expect(AUTH_LINKED_TABLES).toEqual([
       "profiles",
       "stock_counts",
@@ -127,7 +129,17 @@ describe("AUTH_LINKED_TABLES", () => {
       "user_presence",
       "staff_geofence_permit",
       "user_passkeys",
+      "recurring_expense_list",
+      "expense_bill_list",
+      "expense_month_close_list",
+      "expense_access_list",
     ]);
+  });
+
+  it("maps recurring-expense auth columns", () => {
+    expect(AUTH_TABLE_PK.expense_access_list).toEqual(["user_id"]);
+    expect(AUTH_UUID_COLUMNS.expense_bill_list).toEqual(["paid_by", "updated_by"]);
+    expect(AUTH_UUID_COLUMNS.expense_month_close_list).toEqual(["closed_by"]);
   });
 });
 

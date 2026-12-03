@@ -5,7 +5,7 @@
 > canonical contract hai. `npm run backup:contract` isko migration DDL se compare
 > karta hai; mismatch par CI fail.
 
-Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
+Last synced: 4 Dec 2026 · Source: `supabase/migrations/*.sql`
 
 ## Declared tables
 
@@ -24,7 +24,10 @@ Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `device_models`
 - `direct_sale_items`
 - `direct_sales`
+- `expense_access_list`
+- `expense_bill_list`
 - `expense_list`
+- `expense_month_close_list`
 - `inventory_list`
 - `job_id_counter`
 - `job_required_parts`
@@ -49,6 +52,7 @@ Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `purchase_order_items`
 - `purchase_orders`
 - `push_subscriptions`
+- `recurring_expense_list`
 - `service_list`
 - `service_types`
 - `spare_supplier`
@@ -208,6 +212,30 @@ Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `direct_sales.remarks`
 - `direct_sales.sale_code`
 - `direct_sales.total_amount`
+- `expense_access_list.granted_at`
+- `expense_access_list.granted_by`
+- `expense_access_list.user_id`
+- `expense_bill_list.category`
+- `expense_bill_list.created_at`
+- `expense_bill_list.due_date`
+- `expense_bill_list.expected_amount`
+- `expense_bill_list.expense_id`
+- `expense_bill_list.id`
+- `expense_bill_list.notes`
+- `expense_bill_list.paid_amount`
+- `expense_bill_list.paid_at`
+- `expense_bill_list.paid_by`
+- `expense_bill_list.paid_on`
+- `expense_bill_list.period_key`
+- `expense_bill_list.recurring_id`
+- `expense_bill_list.reminder_due_sent_at`
+- `expense_bill_list.reminder_overdue_sent_at`
+- `expense_bill_list.reminder_pre_sent_at`
+- `expense_bill_list.skip_reason`
+- `expense_bill_list.status`
+- `expense_bill_list.title`
+- `expense_bill_list.updated_at`
+- `expense_bill_list.updated_by`
 - `expense_list.amount`
 - `expense_list.category`
 - `expense_list.date_created`
@@ -215,6 +243,10 @@ Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `expense_list.remarks`
 - `expense_list.supplier_id`
 - `expense_list.supplier_payment_id`
+- `expense_month_close_list.closed_at`
+- `expense_month_close_list.closed_by`
+- `expense_month_close_list.notes`
+- `expense_month_close_list.period_key`
 - `inventory_list.courier_charges`
 - `inventory_list.date_created`
 - `inventory_list.date_updated`
@@ -428,6 +460,20 @@ Last synced: 30 Nov 2026 · Source: `supabase/migrations/*.sql`
 - `push_subscriptions.id`
 - `push_subscriptions.p256dh`
 - `push_subscriptions.user_id`
+- `recurring_expense_list.category`
+- `recurring_expense_list.created_at`
+- `recurring_expense_list.created_by`
+- `recurring_expense_list.due_day`
+- `recurring_expense_list.end_date`
+- `recurring_expense_list.expected_amount`
+- `recurring_expense_list.frequency`
+- `recurring_expense_list.id`
+- `recurring_expense_list.is_active`
+- `recurring_expense_list.notes`
+- `recurring_expense_list.start_date`
+- `recurring_expense_list.title`
+- `recurring_expense_list.updated_at`
+- `recurring_expense_list.updated_by`
 - `service_list.date_created`
 - `service_list.date_updated`
 - `service_list.delete_flag`
