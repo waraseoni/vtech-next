@@ -15,10 +15,34 @@
 // kholen.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { Capacitor } from "@capacitor/core";
-import { Printer } from "@capgo/capacitor-printer";
-import { Filesystem, Directory } from "@capacitor/filesystem";
-import { Share } from "@capacitor/share";
+import { isNativeApp } from "@/lib/nativeApp";
+
+// PERF (audit 1 Dec 2026): Capacitor plugins top-level import nahi hote.
+// Web/browser users boot par ~27KB capacitor runtime + plugins nahi khinchate;
+// sirf actual native WebView par pehli print/download par dynamic load hota hai.
+type NativeModules = {
+  printer: (typeof import("@capgo/capacitor-printer"))["Printer"];
+  filesystem: (typeof import("@capacitor/filesystem"))["Filesystem"];
+  directory: (typeof import("@capacitor/filesystem"))["Directory"];
+  share: (typeof import("@capacitor/share"))["Share"];
+};
+
+let nativeModulesPromise: Promise<NativeModules> | null = null;
+function getNativeModules(): Promise<NativeModules> {
+  if (!nativeModulesPromise) {
+    nativeModulesPromise = Promise.all([
+      import("@capgo/capacitor-printer"),
+      import("@capacitor/filesystem"),
+      import("@capacitor/share"),
+    ]).then(([printer, filesystem, share]) => ({
+      printer: printer.Printer,
+      filesystem: filesystem.Filesystem,
+      directory: filesystem.Directory,
+      share: share.Share,
+    }));
+  }
+  return nativeModulesPromise;
+}
 
 let initialized = false;
 
@@ -54,7 +78,7 @@ function printRouteNeedsSelector(pathname: string): boolean {
 
 export function isNativePlatform(): boolean {
   try {
-    return typeof Capacitor !== "undefined" && !!Capacitor.isNativePlatform();
+    return isNativeApp();
   } catch {
     return false;
   }
@@ -131,9 +155,18 @@ function copyViaExecCommand(text: string): void {
  *      bina, seedha native dialog se kholta hai.
  * Baaki `window.open` (wa.me, sms:, auth popups, blank document.write) untouched.
  */
-export function initNativeBridge(): void {
+export async function initNativeBridge(): Promise<void> {
   if (!isNativePlatform() || initialized) return;
   initialized = true;
+
+  let modules: NativeModules;
+  try {
+    modules = await getNativeModules();
+  } catch {
+    initialized = false;
+    return;
+  }
+  const { printer } = modules;
 
   try {
     const originalPrint = window.print.bind(window);
@@ -141,7 +174,7 @@ export function initNativeBridge(): void {
     // Capacitor WebView me legacy bridge bhi ho sakta hai — typed override.
     window.print = async () => {
       try {
-        await Printer.printWebView({ name: document.title || "V-Tech PRO" });
+        await printer.printWebView({ name: document.title || "V-Tech PRO" });
       } catch {
         originalPrint(); // browser fallback
       }
@@ -244,7 +277,7 @@ export function initNativeBridge(): void {
         fetch(u, { credentials: "same-origin" })
           .then((r) => r.text())
           .then((html) =>
-            Printer.printHtml({
+            printer.printHtml({
               html: ensureBaseHref(html),
               name: "V-Tech PRO",
             })
@@ -315,7 +348,7 @@ export function initNativeBridge(): void {
           }
           fetch(href, { credentials: "same-origin" })
             .then((r) => r.text())
-            .then((html) => Printer.printHtml({ html: ensureBaseHref(html), name: "V-Tech PRO" }))
+            .then((html) => printer.printHtml({ html: ensureBaseHref(html), name: "V-Tech PRO" }))
             .catch(() => openExternalUrl(href));
         }
       },
@@ -334,7 +367,8 @@ export function initNativeBridge(): void {
 export async function nativePrintHtml(html: string, title?: string): Promise<void> {
   if (isNativePlatform()) {
     try {
-      await Printer.printHtml({ html: ensureBaseHref(html), name: title || "V-Tech PRO" });
+      const { printer } = await getNativeModules();
+      await printer.printHtml({ html: ensureBaseHref(html), name: title || "V-Tech PRO" });
       return;
     } catch {
       /* fall through to browser path */
@@ -386,16 +420,17 @@ export async function nativeDownload(blob: Blob, filename: string): Promise<void
   }
 
   try {
+    const { filesystem, directory, share } = await getNativeModules();
     const dataUrl = await blobToDataUrl(blob);
     const base64 = dataUrl.split(",")[1];
-    const path = await Filesystem.writeFile({
+    const path = await filesystem.writeFile({
       path: filename,
       data: base64,
-      directory: Directory.Cache,
+      directory: directory.Cache,
       // encoding omitted → base64 decode → binary bytes (text aur zip dono sahi).
     });
     try {
-      await Share.share({
+      await share.share({
         title: filename,
         text: filename,
         url: path.uri,

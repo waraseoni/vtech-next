@@ -1,8 +1,8 @@
-import { Suspense } from "react";
 import { Store } from "lucide-react";
 import VyaparDarpanClient from "./client";
 import PageLoader from "@/components/PageLoader";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchVyaparData } from "@/lib/vyapar-data";
 import { todayIST, parseISTDate, startOfMonthIST, endOfMonthIST } from "@/lib/dateUtils";
 
@@ -28,23 +28,26 @@ export default async function VyaparDarpanPage({
 
   // Default view (current month) server par seed hota hai — URL filters par
   // client apna /api/reports/vyapar-darpan fetch chalata hai.
-  const initial =
+  const seedPromise =
     !from && !to
-      ? await loadStaffSeed("Vyapar Darpan", async (supabase) => {
+      ? fetchStaffSeedData("Vyapar Darpan", async (supabase) => {
           const seedFrom = startOfMonthIST(parseISTDate(todayIST()));
           const seedTo = endOfMonthIST(parseISTDate(todayIST()));
           const data = await fetchVyaparData(supabase, seedFrom, seedTo);
           return { from: seedFrom, to: seedTo, data };
         })
-      : null;
+      : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
     <div className="min-h-screen bg-app">
-      <Suspense
+      <SeedStream
+        promise={seedPromise}
         fallback={<PageLoader icon={Store} label="Polishing the Mirror..." tone="purple" />}
       >
-        <VyaparDarpanClient fromDate={from} toDate={to} initial={initial} />
-      </Suspense>
+        {(initial) => <VyaparDarpanClient fromDate={from} toDate={to} initial={initial} />}
+      </SeedStream>
     </div>
   );
 }

@@ -1,15 +1,20 @@
-import { Suspense } from "react";
 import ProfileClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchProfileSeed } from "./profileSeed";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
-  const initial = await loadStaffSeed("Profile", (supabase) => fetchProfileSeed(supabase));
+  const seedPromise = fetchStaffSeedData("Profile", (supabase) => fetchProfileSeed(supabase));
+
+  await requireStaffSeedAuth();
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading...</div>}>
-      <ProfileClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading...</div>}
+    >
+      {(initial) => <ProfileClient initial={initial} />}
+    </SeedStream>
   );
 }

@@ -226,8 +226,8 @@ self.addEventListener("push", (event) => {
 
   const opts: Record<string, unknown> = {
     body: payload.body,
-    icon: payload.icon || "/icons/icon-192x192.png",
-    badge: payload.badge || "/icons/icon-192x192.png",
+    icon: payload.icon || "/icon-192x192.png",
+    badge: payload.badge || "/icon-192x192.png",
     tag: payload.tag || "vtech-notification",
     data: { url: payload.url || "/dashboard", ...payload.data },
     vibrate: [100, 50, 100],

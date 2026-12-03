@@ -120,8 +120,8 @@ async function sendOne(
   const notificationPayload = JSON.stringify({
     title: payload.title,
     body: payload.body,
-    icon: payload.icon || "/icons/icon-192x192.png",
-    badge: payload.badge || "/icons/icon-192x192.png",
+    icon: payload.icon || "/icon-192x192.png",
+    badge: payload.badge || "/icon-192x192.png",
     tag: payload.tag || "vtech-notification",
     url: payload.url || "/dashboard",
     data: payload.data || {},

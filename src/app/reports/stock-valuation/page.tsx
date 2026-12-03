@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import StockValuationReportClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchStockValuationSeed } from "./stockValuationSeed";
 
 export const metadata = {
@@ -11,13 +11,18 @@ export const dynamic = "force-dynamic";
 
 export default async function StockValuationReportPage() {
   // Koi filter nahi — poora report default view hai, isliye hamesha seed.
-  const initial = await loadStaffSeed("Stock valuation report", (supabase) =>
+  const seedPromise = fetchStaffSeedData("Stock valuation report", (supabase) =>
     fetchStockValuationSeed(supabase)
   );
 
+  await requireStaffSeedAuth();
+
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <StockValuationReportClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <StockValuationReportClient initial={initial} />}
+    </SeedStream>
   );
 }

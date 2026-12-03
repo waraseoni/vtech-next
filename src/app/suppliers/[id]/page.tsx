@@ -2,17 +2,14 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase } from "@/lib/supabase";
 import { safeImageSrc } from "@/lib/image-utils";
-import SupplierFormModal, {
-  SupplierRow,
-  ContactPerson,
-  ContactPhone,
-} from "@/components/SupplierFormModal";
+import type { SupplierRow, ContactPerson, ContactPhone } from "@/components/SupplierFormModal";
 import Lightbox from "@/components/Lightbox";
 import {
   listSupplierPayments,
@@ -55,6 +52,9 @@ import { fetchStockByProducts } from "@/lib/inventoryStock";
 import { alertThreshold } from "@/lib/inventory";
 import { toast } from "@/lib/toast";
 import { waLink } from "@/lib/whatsapp";
+
+// PERF (audit 1 Dec 2026): 900+ LOC supplier form only loads on edit/add.
+const SupplierFormModal = dynamic(() => import("@/components/SupplierFormModal"), { ssr: false });
 
 const fmtCurrency = (v: number) =>
   `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -200,13 +200,22 @@ export default function SupplierDetailPage() {
   }, []);
 
   const fetchData = useCallback(async () => {
-    const [{ data: sup }, { data: personRows }] = await Promise.all([
+    // PERF (audit, 1 Dec 2026): pehle persons ke baad phones, phir POs, phir PO
+    // items, phir payments — 4 serial RTT. Ab independent reads ek wave me:
+    // suppliers + persons + POs + payments parallel, phones + items parallel.
+    const [{ data: sup }, { data: personRows }, { data: pos }, payRows] = await Promise.all([
       supabase.from("suppliers").select("*").eq("id", id).eq("delete_flag", 0).single(),
       supabase
         .from("supplier_contact_persons")
         .select("id, name, role, notes, is_primary")
         .eq("supplier_id", id)
         .order("is_primary", { ascending: false }),
+      supabase
+        .from("purchase_orders")
+        .select("*")
+        .eq("supplier_id", id)
+        .order("date_created", { ascending: false }),
+      listSupplierPayments(id),
     ]);
 
     const rawPersons = (personRows || []) as Array<{
@@ -216,18 +225,32 @@ export default function SupplierDetailPage() {
       notes: string | null;
       is_primary: boolean;
     }>;
+    const poList = (pos || []) as PurchaseOrder[];
 
-    let phoneRows: Array<ContactPhone & { person_id: number }> = [];
-    if (rawPersons.length > 0) {
-      const { data } = await supabase
-        .from("supplier_contact_phones")
-        .select("id, person_id, label, phone, is_primary")
-        .in(
-          "person_id",
-          rawPersons.map((p) => p.id)
-        );
-      phoneRows = (data || []) as Array<ContactPhone & { person_id: number }>;
-    }
+    // Phones apne persons par aur PO items apne POs par depend karte hain, par
+    // ek dusre se independent — dono ek hi second wave me.
+    const [phoneResult, itemsResult] = await Promise.all([
+      rawPersons.length > 0
+        ? supabase
+            .from("supplier_contact_phones")
+            .select("id, person_id, label, phone, is_primary")
+            .in(
+              "person_id",
+              rawPersons.map((p) => p.id)
+            )
+        : Promise.resolve({ data: [] as Array<ContactPhone & { person_id: number }> }),
+      poList.length > 0
+        ? supabase
+            .from("purchase_order_items")
+            .select("*, product_list(id, name)")
+            .in(
+              "purchase_order_id",
+              poList.map((p) => p.id)
+            )
+        : Promise.resolve({ data: [] as POItem[] }),
+    ]);
+
+    const phoneRows = (phoneResult.data || []) as Array<ContactPhone & { person_id: number }>;
 
     const phoneMap: Record<number, ContactPhone[]> = {};
     for (const ph of phoneRows) {
@@ -263,31 +286,11 @@ export default function SupplierDetailPage() {
       personList.filter((p) => p.id != null && p.name.trim()).map((p) => [p.id as number, p.name])
     );
 
-    const { data: pos } = await supabase
-      .from("purchase_orders")
-      .select("*")
-      .eq("supplier_id", id)
-      .order("date_created", { ascending: false });
-
-    const poList = (pos || []) as PurchaseOrder[];
-
-    let poItemsMap: Record<number, POItem[]> = {};
-    if (poList.length > 0) {
-      const poIds = poList.map((p) => p.id);
-      const { data: items } = await supabase
-        .from("purchase_order_items")
-        .select("*, product_list(id, name)")
-        .in("purchase_order_id", poIds);
-
-      const map: Record<number, POItem[]> = {};
-      for (const item of (items || []) as POItem[]) {
-        if (!map[item.purchase_order_id]) map[item.purchase_order_id] = [];
-        map[item.purchase_order_id].push(item);
-      }
-      poItemsMap = map;
+    const poItemsMap: Record<number, POItem[]> = {};
+    for (const item of (itemsResult.data || []) as POItem[]) {
+      if (!poItemsMap[item.purchase_order_id]) poItemsMap[item.purchase_order_id] = [];
+      poItemsMap[item.purchase_order_id].push(item);
     }
-
-    const [payRows] = await Promise.all([listSupplierPayments(id)]);
 
     return {
       supplier: sup as SupplierRow | null,

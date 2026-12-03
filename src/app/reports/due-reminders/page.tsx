@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import DueRemindersClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchDueRemindersSeed } from "./dueRemindersSeed";
 
 export const metadata = {
@@ -18,14 +18,20 @@ export default async function DueRemindersReportPage({
 
   // Default view (all dues, koi date filter nahi) server par seed hota hai —
   // URL filters ho to client apna purana fetch chalata hai.
-  const initial =
+  // NAV PERF: auth gate bahar, seed promise Suspense ke andar.
+  const seedPromise =
     !params.status && !params.from && !params.to
-      ? await loadStaffSeed("Due reminders report", (supabase) => fetchDueRemindersSeed(supabase))
-      : null;
+      ? fetchStaffSeedData("Due reminders report", (supabase) => fetchDueRemindersSeed(supabase))
+      : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <DueRemindersClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <DueRemindersClient initial={initial} />}
+    </SeedStream>
   );
 }

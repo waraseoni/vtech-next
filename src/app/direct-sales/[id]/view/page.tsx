@@ -23,7 +23,7 @@ import {
 } from "@/lib/payment-allocation";
 import PaymentStateBadge from "@/app/components/PaymentStateBadge";
 import PageLoader from "@/components/PageLoader";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import {
   ArrowLeft,
   Edit3,

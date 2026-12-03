@@ -11,7 +11,7 @@ import SupplierPicker from "@/components/SupplierPicker";
 import { logActivity } from "@/lib/activity";
 import { toast } from "@/lib/toast";
 import PageLoader from "@/components/PageLoader";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import {
   Plus,
   Trash2,

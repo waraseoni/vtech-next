@@ -19,6 +19,7 @@
     "e2e:ui": "playwright test --ui",
     "e2e:install": "playwright install chromium",
     "perf:check": "node scripts/perf-budget.mjs",
+    "perf:build-budget": "node scripts/check-build-budget.mjs",
     "schema:drift": "node scripts/check-schema-drift.mjs",
     "backup:contract": "node scripts/check-backup-restore-contract.mjs",
     "verify:data": "npm run schema:drift && npm run backup:contract",

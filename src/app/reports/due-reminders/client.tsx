@@ -26,7 +26,7 @@ import { substituteTemplate, firmVars, resolveTemplate } from "@/lib/whatsapp";
 import { pageAll } from "@/lib/fetch-all";
 import { buildDueMaps, balanceFromMaps } from "@/lib/client-due";
 import { toast } from "@/lib/toast";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import type { DueReminderRow, DueRemindersSeed } from "./dueRemindersSeed";
 
 const inr = (n: number) => "₹" + (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 });

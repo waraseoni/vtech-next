@@ -6,16 +6,13 @@
 // Behavior 1:1 same — sirf pehla load server se aata hai (no client waterfall).
 import { useEffect, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import Image from "next/image";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase, getCachedUser } from "@/lib/supabase";
 import { safeImageSrc } from "@/lib/image-utils";
-import SupplierFormModal, {
-  SupplierRow,
-  ContactPerson,
-  ContactPhone,
-} from "@/components/SupplierFormModal";
+import type { SupplierRow, ContactPerson, ContactPhone } from "@/components/SupplierFormModal";
 import Lightbox from "@/components/Lightbox";
 import { fetchSupplierDues } from "@/lib/supplierPayments";
 import { requireAdmin } from "@/lib/requireAdmin";
@@ -39,6 +36,10 @@ import {
   Phone,
 } from "lucide-react";
 import { DataTable } from "@/components/ui";
+import { warmChunksOnIdle } from "@/lib/chunkWarmup";
+
+// PERF (audit 1 Dec 2026): heavy supplier form only loads when opened.
+const SupplierFormModal = dynamic(() => import("@/components/SupplierFormModal"), { ssr: false });
 
 export interface RawPersonRow {
   id: number;
@@ -196,6 +197,9 @@ export function SuppliersClient({
     mq.addEventListener("change", h);
     return () => mq.removeEventListener("change", h);
   }, []);
+
+  // PERF (audit, 1 Dec 2026): form chunk idle par warm (slow/saveData skip).
+  useEffect(() => warmChunksOnIdle([() => import("@/components/SupplierFormModal")]), []);
 
   // Role fallback — server role bhejta hai; ye sirf seedha-client-mount par hai
   useEffect(() => {

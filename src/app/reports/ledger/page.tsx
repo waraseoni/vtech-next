@@ -1,8 +1,8 @@
-import { Suspense } from "react";
 import { BarChart3 } from "lucide-react";
 import LedgerReportClient from "./client";
 import PageLoader from "@/components/PageLoader";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchLedgerData } from "@/lib/ledger-data";
 import { todayIST, parseISTDate, startOfMonthIST, endOfMonthIST } from "@/lib/dateUtils";
 
@@ -29,23 +29,27 @@ export default async function LedgerReportPage({
 
   // Default view (current month) server par seed hota hai — URL filters par
   // client apna /api/reports/ledger fetch chalata hai.
-  const initial =
+  // NAV PERF: auth gate bahar, seed promise Suspense ke andar.
+  const seedPromise =
     !from && !to
-      ? await loadStaffSeed("Ledger report", async (supabase) => {
+      ? fetchStaffSeedData("Ledger report", async (supabase) => {
           const seedFrom = startOfMonthIST(parseISTDate(todayIST()));
           const seedTo = endOfMonthIST(parseISTDate(todayIST()));
           const data = await fetchLedgerData(supabase, { from: seedFrom, to: seedTo });
           return { from: seedFrom, to: seedTo, data };
         })
-      : null;
+      : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
     <div className="min-h-screen bg-app">
-      <Suspense
+      <SeedStream
+        promise={seedPromise}
         fallback={<PageLoader icon={BarChart3} label="Loading Ledger Report..." tone="emerald" />}
       >
-        <LedgerReportClient fromDate={from} toDate={to} initial={initial} />
-      </Suspense>
+        {(initial) => <LedgerReportClient fromDate={from} toDate={to} initial={initial} />}
+      </SeedStream>
     </div>
   );
 }

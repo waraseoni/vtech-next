@@ -76,7 +76,7 @@ import { JOB_STATUS } from "@/lib/status-colors";
 import { telLink, smsLink, waChatLink } from "@/lib/clientContacts";
 import JobSpotPicker from "@/components/JobSpotPicker";
 import PageLoader from "@/components/PageLoader";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { toast } from "@/lib/toast";
 import AllocationChips from "@/app/components/AllocationChips";
 import PaymentStateBadge from "@/app/components/PaymentStateBadge";

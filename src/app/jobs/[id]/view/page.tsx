@@ -44,7 +44,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import PageLoader from "@/components/PageLoader";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import Lightbox from "@/components/Lightbox";
 import JobSpotPicker from "@/components/JobSpotPicker";
 import DeviceIdentity from "@/components/DeviceIdentity";

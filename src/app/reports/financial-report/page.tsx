@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import FinancialReportClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchFinancialReportSeed } from "./financialReportSeed";
 
 export const metadata = {
@@ -19,13 +19,18 @@ export default async function FinancialReportPage({
 
   // Sirf default view (current month) server par seed hota hai — URL filters par
   // client apna purana supabase fetch chalata hai.
-  const initial = hasUrlFilter
-    ? null
-    : await loadStaffSeed("Financial report", (supabase) => fetchFinancialReportSeed(supabase));
+  const seedPromise = hasUrlFilter
+    ? Promise.resolve(null)
+    : fetchStaffSeedData("Financial report", (supabase) => fetchFinancialReportSeed(supabase));
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <FinancialReportClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <FinancialReportClient initial={initial} />}
+    </SeedStream>
   );
 }

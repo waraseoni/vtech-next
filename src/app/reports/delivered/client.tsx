@@ -31,7 +31,7 @@ import SearchableSelect from "@/components/SearchableSelect";
 import { safeImageSrc } from "@/lib/image-utils";
 import { resolveTemplate, substituteTemplate, firmVars } from "@/lib/whatsapp";
 import { buildDueMaps, balanceFromMaps } from "@/lib/client-due";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { toast } from "@/lib/toast";
 import type { DeliveredSeed } from "./deliveredSeed";
 

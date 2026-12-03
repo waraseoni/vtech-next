@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase, getCachedUser } from "@/lib/supabase";
 import { useServerSeed } from "@/app/components/ServerSeed";
@@ -22,8 +23,11 @@ import {
 import Link from "next/link";
 import ZoomableImage from "@/components/ZoomableImage";
 import { safeImageSrc } from "@/lib/image-utils";
-import ProductFormModal from "@/components/ProductFormModal";
 import { requireAdmin } from "@/lib/requireAdmin";
+import { warmChunksOnIdle } from "@/lib/chunkWarmup";
+
+// PERF (audit 1 Dec 2026): form modal only opens on demand.
+const ProductFormModal = dynamic(() => import("@/components/ProductFormModal"), { ssr: false });
 
 const inr = (n: number) => "₹" + (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 });
 
@@ -43,6 +47,9 @@ export default function ProductsPage() {
     mq.addEventListener("change", h);
     return () => mq.removeEventListener("change", h);
   }, []);
+
+  // PERF (audit, 1 Dec 2026): form chunk idle par warm (slow/saveData skip).
+  useEffect(() => warmChunksOnIdle([() => import("@/components/ProductFormModal")]), []);
 
   // Pagination
   const [pageSize, setPageSize] = useState(25);

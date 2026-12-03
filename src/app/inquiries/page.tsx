@@ -1,7 +1,7 @@
-import { Suspense } from "react";
 import InquiriesClient from "./client";
 import PageLoader from "@/components/PageLoader";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchInquiriesSeed } from "./inquiriesSeed";
 import { MessageSquare } from "lucide-react";
 
@@ -19,16 +19,20 @@ export default async function InquiriesPage({
   const { from, to, status } = await searchParams;
   // Sirf default view (current month, all statuses) seed hota hai — URL filters
   // par client apna Supabase fetch chalata hai.
-  const initial =
+  // NAV PERF: auth gate bahar, seed promise Suspense ke andar.
+  const seedPromise =
     !from && !to && !status
-      ? await loadStaffSeed("Inquiries", (supabase) => fetchInquiriesSeed(supabase))
-      : null;
+      ? fetchStaffSeedData("Inquiries", (supabase) => fetchInquiriesSeed(supabase))
+      : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense
+    <SeedStream
+      promise={seedPromise}
       fallback={<PageLoader icon={MessageSquare} label="Loading Inquiries..." tone="blue" />}
     >
-      <InquiriesClient initial={initial} />
-    </Suspense>
+      {(initial) => <InquiriesClient initial={initial} />}
+    </SeedStream>
   );
 }

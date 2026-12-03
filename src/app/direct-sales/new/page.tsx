@@ -1,13 +1,18 @@
 import SaleForm from "../components/SaleForm";
 import Link from "next/link";
 import { ArrowLeft, ShoppingBag, Plus } from "lucide-react";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchSaleFormSeed } from "@/lib/server-direct-sale";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewSalePage() {
-  const seed = await loadStaffSeed("New direct sale", (supabase) => fetchSaleFormSeed(supabase));
+  const seedPromise = fetchStaffSeedData("New direct sale", (supabase) =>
+    fetchSaleFormSeed(supabase)
+  );
+
+  await requireStaffSeedAuth();
 
   return (
     <div className="min-h-screen bg-app font-sans pb-16">
@@ -71,7 +76,12 @@ export default async function NewSalePage() {
             </span>
           </div>
           <div className="p-5 sm:p-6">
-            <SaleForm mode="new" initial={seed ?? undefined} />
+            <SeedStream
+              promise={seedPromise}
+              fallback={<div className="p-8 text-center">Loading sale form...</div>}
+            >
+              {(seed) => <SaleForm mode="new" initial={seed ?? undefined} />}
+            </SeedStream>
           </div>
         </div>
       </div>

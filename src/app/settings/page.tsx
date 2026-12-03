@@ -153,6 +153,16 @@ export default function SettingsPage() {
         return;
       }
 
+      // PERF (audit, 1 Dec 2026): system_info, AI providers aur license status
+      // independent hain — pehle teen serial rounds the. Ab requests turant
+      // parallel start; system_info aate hi loading off.
+      const aiPromise = fetch("/api/ai/providers", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+      const licensePromise = fetch("/api/license/status", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+
       const { data, error } = await supabase.from("system_info").select("meta_field, meta_value");
 
       if (error) {
@@ -209,36 +219,27 @@ export default function SettingsPage() {
       const c = info.cover || "";
       setCover(c.startsWith("uploads/") ? "" : c);
 
-      // AI providers — keys server par encrypted, browser ko sirf masked hint
-      try {
-        const aiRes = await fetch("/api/ai/providers", { cache: "no-store" });
-        if (aiRes.ok) {
-          const aiJson = (await aiRes.json()) as {
-            providers?: AiProviderPublic[];
-            ready?: boolean;
-          };
-          const list = aiJson.providers ?? [];
-          setAiProviders(list);
-          setAiReady(aiJson.ready !== false);
-          setAiDrafts(
-            Object.fromEntries(
-              list.map((p) => [p.provider, { model: p.model, apiKey: "", showKey: false }])
-            )
-          );
-        }
-      } catch {
-        /* AI settings load fail ho to baaki settings page block na ho */
-      }
-
       setLoading(false);
 
-      // License status (silent — fail par ignore)
-      try {
-        const licRes = await fetch("/api/license/status", { cache: "no-store" });
-        if (licRes.ok) setLicense(await licRes.json());
-      } catch {
-        /* ignore */
+      // AI providers — keys server par encrypted, browser ko sirf masked hint
+      const aiJson = (await aiPromise) as {
+        providers?: AiProviderPublic[];
+        ready?: boolean;
+      } | null;
+      if (aiJson) {
+        const list = aiJson.providers ?? [];
+        setAiProviders(list);
+        setAiReady(aiJson.ready !== false);
+        setAiDrafts(
+          Object.fromEntries(
+            list.map((p) => [p.provider, { model: p.model, apiKey: "", showKey: false }])
+          )
+        );
       }
+
+      // License status (silent — fail par ignore)
+      const licJson = (await licensePromise) as typeof license;
+      if (licJson) setLicense(licJson);
     })();
   }, [router]);
 

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AdminPage from "@/app/components/AdminPage";
 import PageLoader from "@/components/PageLoader";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { supabase } from "@/lib/supabase";
 import { logActivity } from "@/lib/activity";
 import { todayIST } from "@/lib/dateUtils";

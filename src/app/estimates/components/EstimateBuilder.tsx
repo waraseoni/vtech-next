@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 
 import SearchableSelect from "@/components/SearchableSelect";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { supabase } from "@/lib/supabase";
 import { fetchStockByProducts } from "@/lib/inventoryStock";
 import { openWhatsApp } from "@/lib/whatsapp";

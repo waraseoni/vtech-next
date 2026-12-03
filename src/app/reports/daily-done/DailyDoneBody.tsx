@@ -25,7 +25,7 @@ import { todayIST, formatIST, parseISTDate } from "@/lib/dateUtils";
 import { JOB_STATUS } from "@/lib/status-colors";
 import { safeImageSrc } from "@/lib/image-utils";
 import { resolveTemplate, substituteTemplate, firmVars } from "@/lib/whatsapp";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { toast } from "@/lib/toast";
 import {
   fetchDailyDoneFirmInfo,

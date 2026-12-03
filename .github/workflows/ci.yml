@@ -122,6 +122,14 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - name: Check build size budgets
+        # Wave 3 guardrail (perf audit, 1 Dec 2026): Serwist precache aur client
+        # chunks ka regression build par hi pakda jaye. Build log upar `tee`
+        # se available hai; budgets scripts/check-build-budget.mjs me hain.
+        run: npm run perf:build-budget
+        env:
+          BUILD_LOG: build.log
+
       - name: Upload build log
         if: failure()
         uses: actions/upload-artifact@v7

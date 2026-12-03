@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import TopCustomersClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchTopCustomersSeed } from "./topCustomersSeed";
 
 export const metadata = {
@@ -12,13 +12,18 @@ export const dynamic = "force-dynamic";
 export default async function TopCustomersPage() {
   // Page ka koi URL filter nahi — default "All Time" view seed hota hai;
   // filter/month change par client apna fetch chalata hai.
-  const initial = await loadStaffSeed("Top customers report", (supabase) =>
+  const seedPromise = fetchStaffSeedData("Top customers report", (supabase) =>
     fetchTopCustomersSeed(supabase)
   );
 
+  await requireStaffSeedAuth();
+
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <TopCustomersClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <TopCustomersClient initial={initial} />}
+    </SeedStream>
   );
 }

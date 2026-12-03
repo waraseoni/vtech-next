@@ -1,5 +1,11 @@
+"use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
-import ImageCropperModal from "@/components/ImageCropperModal";
+import dynamic from "next/dynamic";
+
+// PERF (audit 1 Dec 2026): react-image-crop + 380 LOC editor sirf tab load ho
+// jab user actually image crop kare.
+const ImageCropperModal = dynamic(() => import("@/components/ImageCropperModal"), { ssr: false });
 
 // Pick → crop modal → compressed-worthy File flow. UI components openCropper
 // se pick kiye file ko crop editor me le jaate hain aur cropped file (ya

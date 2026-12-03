@@ -18,6 +18,17 @@ export function warmChunksOnIdle(
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
+  // PERF (audit, 1 Dec 2026): slow / data-saver networks par warm download
+  // mat karo — user ne data bachane ko kaha hai. Real open par chunk phir bhi
+  // load hoga, bas pehla open thoda late hoga.
+  const conn = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (conn?.saveData) return () => {};
+  if (conn?.effectiveType && /^(slow-2g|2g)$/i.test(conn.effectiveType)) return () => {};
+
   let cancelled = false;
   const warm = () => {
     if (cancelled) return;

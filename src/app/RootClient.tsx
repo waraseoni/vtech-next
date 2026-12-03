@@ -69,7 +69,7 @@ import { LITE_MODE, LITE_MODULES, isLiteRouteAllowed } from "@/lib/lite";
 import { Toaster } from "sonner";
 import { useAppBoot } from "./useAppBoot";
 import { hardReload } from "@/lib/hardRefresh";
-import { App } from "@capacitor/app";
+import { isNativeApp } from "@/lib/nativeApp";
 import PullToRefresh from "@/components/PullToRefresh";
 import ClearCacheButton from "@/components/ClearCacheButton";
 import { ThemeToggle } from "@/app/components/ui/ThemeToggle";
@@ -1377,47 +1377,54 @@ export default function RootClient({
   }, [pathname, goInAppBack]);
 
   useEffect(() => {
+    // PERF (audit 1 Dec 2026): @capacitor/app sirf native WebView me chahiye.
+    // Static import web boot chunk me ~27KB capacitor runtime daal raha tha.
+    if (!isNativeApp()) return;
     let resolvedHandler: { remove: () => void } | null = null;
     let disposed = false;
-    try {
-      const unsub = App.addListener("backButton", () => {
+
+    import("@capacitor/app")
+      .then(({ App }) => {
         if (disposed) return;
-        const p = pathnameRef.current;
-        const isPublicPath =
-          p === "/login" ||
-          p === "/setup" ||
-          p === "/" ||
-          [
-            "/about",
-            "/contact",
-            "/policies",
-            "/job-status",
-            "/stage-lighting",
-            "/industrial",
-            "/power-supply",
-          ].some((pp) => p === pp || p.startsWith(pp + "/"));
-        if (isPublicPath) {
-          // Login/hang state → cache-clear hard refresh (app exit nahi).
-          hardReload();
-        } else {
-          goInAppBackRef.current();
-        }
-      });
-      unsub.then((h) => {
-        if (disposed) {
-          // Mount ke baad hi cleanup hua (rare) — listener ko turant hata do.
-          try {
-            h.remove();
-          } catch {
-            /* ignore */
+        return App.addListener("backButton", () => {
+          if (disposed) return;
+          const p = pathnameRef.current;
+          const isPublicPath =
+            p === "/login" ||
+            p === "/setup" ||
+            p === "/" ||
+            [
+              "/about",
+              "/contact",
+              "/policies",
+              "/job-status",
+              "/stage-lighting",
+              "/industrial",
+              "/power-supply",
+            ].some((pp) => p === pp || p.startsWith(pp + "/"));
+          if (isPublicPath) {
+            // Login/hang state → cache-clear hard refresh (app exit nahi).
+            hardReload();
+          } else {
+            goInAppBackRef.current();
           }
-        } else {
-          resolvedHandler = h;
-        }
+        }).then((h) => {
+          if (disposed) {
+            // Mount ke baad hi cleanup hua (rare) — listener ko turant hata do.
+            try {
+              h.remove();
+            } catch {
+              /* ignore */
+            }
+          } else {
+            resolvedHandler = h;
+          }
+        });
+      })
+      .catch(() => {
+        /* plugin unavailable (web) → ignore */
       });
-    } catch {
-      /* plugin unavailable (web) → ignore */
-    }
+
     return () => {
       disposed = true;
       try {

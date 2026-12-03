@@ -1,7 +1,8 @@
 import SaleForm from "../../components/SaleForm";
 import Link from "next/link";
 import { ArrowLeft, Edit3, ShoppingBag } from "lucide-react";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchSaleFormSeed } from "@/lib/server-direct-sale";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +11,11 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const saleId = Number(id);
 
-  const seed = Number.isFinite(saleId)
-    ? await loadStaffSeed("Edit direct sale", (supabase) => fetchSaleFormSeed(supabase, saleId))
-    : null;
+  const seedPromise = Number.isFinite(saleId)
+    ? fetchStaffSeedData("Edit direct sale", (supabase) => fetchSaleFormSeed(supabase, saleId))
+    : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
     <div className="min-h-screen bg-app font-sans pb-16">
@@ -96,7 +99,12 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
             </span>
           </div>
           <div className="p-5 sm:p-6">
-            <SaleForm mode="edit" saleId={saleId} initial={seed ?? undefined} />
+            <SeedStream
+              promise={seedPromise}
+              fallback={<div className="p-8 text-center">Loading sale form...</div>}
+            >
+              {(seed) => <SaleForm mode="edit" saleId={saleId} initial={seed ?? undefined} />}
+            </SeedStream>
           </div>
         </div>
 

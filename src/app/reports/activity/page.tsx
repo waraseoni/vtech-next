@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import ActivityLogClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchActivitySeed } from "./activitySeed";
 
 export const metadata = {
@@ -12,11 +12,17 @@ export const dynamic = "force-dynamic";
 export default async function ActivityLogPage() {
   // Default view (All Modules, koi search nahi) seed hota hai; filter/search
   // par client apna refetch chalata hai.
-  const initial = await loadStaffSeed("Activity log", (supabase) => fetchActivitySeed(supabase));
+  // NAV PERF: auth gate bahar, seed promise Suspense ke andar.
+  const seedPromise = fetchStaffSeedData("Activity log", (supabase) => fetchActivitySeed(supabase));
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <ActivityLogClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <ActivityLogClient initial={initial} />}
+    </SeedStream>
   );
 }

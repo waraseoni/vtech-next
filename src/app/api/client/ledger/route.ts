@@ -33,17 +33,19 @@ export async function GET(request: NextRequest) {
   const toDate = request.nextUrl.searchParams.get("to") || "";
 
   // ── Client + firm info ────────────────────────────────────────────────
-  const { data: cd } = await supabaseAdmin
-    .from("client_list")
-    .select("firstname, middlename, lastname, contact, email, opening_balance")
-    .eq("id", cid)
-    .eq("delete_flag", 0)
-    .maybeSingle();
-
-  const { data: sys } = await supabaseAdmin
-    .from("system_info")
-    .select("meta_field, meta_value")
-    .in("meta_field", ["name", "address", "contact", "email"]);
+  // PERF (audit, 1 Dec 2026): independent reads ek hi wave me.
+  const [{ data: cd }, { data: sys }] = await Promise.all([
+    supabaseAdmin
+      .from("client_list")
+      .select("firstname, middlename, lastname, contact, email, opening_balance")
+      .eq("id", cid)
+      .eq("delete_flag", 0)
+      .maybeSingle(),
+    supabaseAdmin
+      .from("system_info")
+      .select("meta_field, meta_value")
+      .in("meta_field", ["name", "address", "contact", "email"]),
+  ]);
 
   const firmMap: Record<string, string> = {};
   (sys || []).forEach((r) => {
@@ -144,113 +146,111 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Repairs
-  {
-    let q = supabaseAdmin
-      .from("transaction_list")
-      .select("id, job_id, item, amount, status, remark, date_created, date_completed")
-      .eq("client_name", String(cid))
-      .eq("del_status", 0);
-    if (from) q = q.gte("date_created", from);
-    if (to) q = q.lte("date_created", to);
-    const { data: jobs } = await q;
-    (jobs || []).forEach((j) =>
-      ledger.push({
-        date: j.date_created,
-        desc: `Job: ${j.item || "—"}`,
-        ref: j.job_id || `JOB-${j.id}`,
-        status: j.status,
-        remark: j.remark || "",
-        debit: j.amount || 0,
-        credit: 0,
-        discount: 0,
-        effectiveCr: 0,
-        balance: 0,
-        isBroughtFwd: false,
-      })
-    );
-  }
+  // Repairs / Direct sales / Loans / Payments — PERF (audit, 1 Dec 2026):
+  // chaaron independent queries ab ek hi wave me (pehle 4 serial RTT the).
+  let jobsQ = supabaseAdmin
+    .from("transaction_list")
+    .select("id, job_id, item, amount, status, remark, date_created, date_completed")
+    .eq("client_name", String(cid))
+    .eq("del_status", 0);
+  if (from) jobsQ = jobsQ.gte("date_created", from);
+  if (to) jobsQ = jobsQ.lte("date_created", to);
 
-  // Direct sales
-  {
-    let q = supabaseAdmin
-      .from("direct_sales")
-      .select("id, sale_code, total_amount, remarks, date_created")
-      .eq("client_id", cid);
-    if (from) q = q.gte("date_created", from);
-    if (to) q = q.lte("date_created", to);
-    const { data: sales } = await q;
-    (sales || []).forEach((s) =>
-      ledger.push({
-        date: s.date_created,
-        desc: "Direct Sale",
-        ref: s.sale_code,
-        status: "direct_sale",
-        remark: s.remarks || "",
-        debit: s.total_amount || 0,
-        credit: 0,
-        discount: 0,
-        effectiveCr: 0,
-        balance: 0,
-        isBroughtFwd: false,
-      })
-    );
-  }
+  let salesQ = supabaseAdmin
+    .from("direct_sales")
+    .select("id, sale_code, total_amount, remarks, date_created")
+    .eq("client_id", cid);
+  if (from) salesQ = salesQ.gte("date_created", from);
+  if (to) salesQ = salesQ.lte("date_created", to);
 
-  // Loans
-  {
-    let q = supabaseAdmin
-      .from("client_loans")
-      .select("id, total_payable, remarks, loan_date")
-      .eq("client_id", cid);
-    if (from) q = q.gte("loan_date", from);
-    if (to) q = q.lte("loan_date", to);
-    const { data: loans } = await q;
-    (loans || []).forEach((l) =>
-      ledger.push({
-        date: l.loan_date,
-        desc: "Loan Disbursement",
-        ref: `LN-${String(l.id).padStart(5, "0")}`,
-        status: "loan",
-        remark: l.remarks || "",
-        debit: l.total_payable || 0,
-        credit: 0,
-        discount: 0,
-        effectiveCr: 0,
-        balance: 0,
-        isBroughtFwd: false,
-      })
-    );
-  }
+  let loansQ = supabaseAdmin
+    .from("client_loans")
+    .select("id, total_payable, remarks, loan_date")
+    .eq("client_id", cid);
+  if (from) loansQ = loansQ.gte("loan_date", from);
+  if (to) loansQ = loansQ.lte("loan_date", to);
 
   // Payments (loan payments rows me nahi — double count avoid, staff logic)
-  {
-    let q = supabaseAdmin
-      .from("client_payments")
-      .select("id, amount, discount, net_amount, payment_date, payment_mode, bill_no, remarks")
-      .eq("client_id", cid)
-      .or("loan_id.is.null,loan_id.eq.0");
-    if (from) q = q.gte("payment_date", from);
-    if (to) q = q.lte("payment_date", to);
-    const { data: pays } = await q;
-    (pays || []).forEach((p) => {
-      const disc = Number(p.discount) || 0;
-      const amt = Number(p.amount) || 0;
-      ledger.push({
-        date: p.payment_date,
-        desc: "Payment Received",
-        ref: p.bill_no ? `BILL-${p.bill_no}` : `PAY-${p.id}`,
-        status: "payment",
-        remark: p.remarks || p.payment_mode || "",
-        debit: 0,
-        credit: amt,
-        discount: disc,
-        effectiveCr: amt + disc,
-        balance: 0,
-        isBroughtFwd: false,
-      });
+  let paysQ = supabaseAdmin
+    .from("client_payments")
+    .select("id, amount, discount, net_amount, payment_date, payment_mode, bill_no, remarks")
+    .eq("client_id", cid)
+    .or("loan_id.is.null,loan_id.eq.0");
+  if (from) paysQ = paysQ.gte("payment_date", from);
+  if (to) paysQ = paysQ.lte("payment_date", to);
+
+  const [{ data: jobs }, { data: sales }, { data: loans }, { data: pays }] = await Promise.all([
+    jobsQ,
+    salesQ,
+    loansQ,
+    paysQ,
+  ]);
+
+  (jobs || []).forEach((j) =>
+    ledger.push({
+      date: j.date_created,
+      desc: `Job: ${j.item || "—"}`,
+      ref: j.job_id || `JOB-${j.id}`,
+      status: j.status,
+      remark: j.remark || "",
+      debit: j.amount || 0,
+      credit: 0,
+      discount: 0,
+      effectiveCr: 0,
+      balance: 0,
+      isBroughtFwd: false,
+    })
+  );
+
+  (sales || []).forEach((s) =>
+    ledger.push({
+      date: s.date_created,
+      desc: "Direct Sale",
+      ref: s.sale_code,
+      status: "direct_sale",
+      remark: s.remarks || "",
+      debit: s.total_amount || 0,
+      credit: 0,
+      discount: 0,
+      effectiveCr: 0,
+      balance: 0,
+      isBroughtFwd: false,
+    })
+  );
+
+  (loans || []).forEach((l) =>
+    ledger.push({
+      date: l.loan_date,
+      desc: "Loan Disbursement",
+      ref: `LN-${String(l.id).padStart(5, "0")}`,
+      status: "loan",
+      remark: l.remarks || "",
+      debit: l.total_payable || 0,
+      credit: 0,
+      discount: 0,
+      effectiveCr: 0,
+      balance: 0,
+      isBroughtFwd: false,
+    })
+  );
+
+  (pays || []).forEach((p) => {
+    const disc = Number(p.discount) || 0;
+    const amt = Number(p.amount) || 0;
+    ledger.push({
+      date: p.payment_date,
+      desc: "Payment Received",
+      ref: p.bill_no ? `BILL-${p.bill_no}` : `PAY-${p.id}`,
+      status: "payment",
+      remark: p.remarks || p.payment_mode || "",
+      debit: 0,
+      credit: amt,
+      discount: disc,
+      effectiveCr: amt + disc,
+      balance: 0,
+      isBroughtFwd: false,
     });
-  }
+  });
 
   // Sort by date (brought forward pehle)
   ledger.sort((a, b) => {

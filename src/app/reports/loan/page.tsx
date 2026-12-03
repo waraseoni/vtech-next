@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import LoanReportClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchLoanReportSeed } from "./loanSeed";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +13,18 @@ export default async function LoanReportPage({
   const { month } = await searchParams;
   // Sirf default view (current month) seed hota hai — URL `?month=` par
   // client apna purana supabase fetch chalata hai.
-  const initial = !month
-    ? await loadStaffSeed("Loan report", (supabase) => fetchLoanReportSeed(supabase))
-    : null;
+  const seedPromise = !month
+    ? fetchStaffSeedData("Loan report", (supabase) => fetchLoanReportSeed(supabase))
+    : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <LoanReportClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <LoanReportClient initial={initial} />}
+    </SeedStream>
   );
 }

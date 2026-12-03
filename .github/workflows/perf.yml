@@ -1,0 +1,135 @@
+name: Perf (nightly / manual)
+
+# Wave 3 guardrail (perf audit, 1 Dec 2026): production build + Chrome CDP par
+# `/jobs` mobile runtime budget (`npm run perf:check`).
+#
+# Manual run: Actions -> Perf -> Run workflow.
+#
+# Nightly default OFF hai — owner repo variable PERF_NIGHTLY_ENABLED=1 karke
+# enable kare, aur us waqt secrets TEST DB ke hon (production ke nahi).
+# `perf:check` sirf reads karta hai, par phir bhi live DB par scheduled hits
+# avoid karna better hai.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 2 * * *" # 08:00 IST
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    name: Mobile perf budget (/jobs)
+    if: github.event_name == 'workflow_dispatch' || vars.PERF_NIGHTLY_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify perf secrets
+        # Missing secret = empty string, aur error baad me confusing aata hai.
+        # Values kabhi print nahi hoti.
+        run: |
+          missing=""
+          for v in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY \
+                   SUPABASE_SERVICE_ROLE_KEY PERF_EMAIL PERF_PASSWORD; do
+            eval "val=\${$v}"
+            if [ -z "$val" ]; then missing="$missing $v"; fi
+          done
+          if [ -n "$missing" ]; then
+            {
+              echo "::error title=Missing perf secrets::Ye repository secrets missing hain:$missing"
+              echo "::error::Repo -> Settings -> Secrets and variables -> Actions -> New repository secret."
+            }
+            exit 1
+          fi
+          echo "all perf secrets present"
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PERF_EMAIL: ${{ secrets.PERF_EMAIL }}
+          PERF_PASSWORD: ${{ secrets.PERF_PASSWORD }}
+
+      - name: Build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee build.log
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Check build size budgets
+        run: npm run perf:build-budget
+        env:
+          BUILD_LOG: build.log
+
+      - name: Start app
+        run: |
+          nohup npm run start -- -p 3939 > app.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3939/ || true)
+            if [ "$code" -gt 0 ] && [ "$code" -lt 500 ]; then
+              echo "app up (HTTP $code)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error title=App start timeout::next start 120s me reachable nahi hua"
+          tail -n 80 app.log
+          exit 1
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: Start Chrome (CDP)
+        run: |
+          nohup google-chrome --headless=new --no-sandbox --disable-gpu \
+            --remote-debugging-port=9222 --user-data-dir=/tmp/chrome-perf \
+            about:blank > chrome.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:9222/json/version >/dev/null; then
+              echo "CDP up"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error title=Chrome CDP timeout::port 9222 reachable nahi hua"
+          tail -n 40 chrome.log
+          exit 1
+
+      - name: Run perf budget
+        run: |
+          set -o pipefail
+          npm run perf:check 2>&1 | tee perf.log
+        env:
+          PERF_URL: http://localhost:3939
+          CDP_URL: http://localhost:9222
+          PERF_EMAIL: ${{ secrets.PERF_EMAIL }}
+          PERF_PASSWORD: ${{ secrets.PERF_PASSWORD }}
+
+      - name: Upload perf logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-logs
+          path: |
+            perf.log
+            app.log
+            chrome.log
+            build.log
+          if-no-files-found: ignore
+          retention-days: 7

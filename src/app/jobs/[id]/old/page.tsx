@@ -1,8 +1,8 @@
-import { Suspense } from "react";
 import { ClipboardList } from "lucide-react";
 import JobsOldClient from "./client";
 import PageLoader from "@/components/PageLoader";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchJobsOldEditSeed } from "../../old/jobsOldSeed";
 
 export const dynamic = "force-dynamic";
@@ -14,16 +14,19 @@ export default async function JobsOldEditPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const numId = Number(id?.trim());
 
-  const initial =
+  const seedPromise =
     Number.isFinite(numId) && numId > 0
-      ? await loadStaffSeed("Jobs old edit", (supabase) => fetchJobsOldEditSeed(supabase, numId))
-      : null;
+      ? fetchStaffSeedData("Jobs old edit", (supabase) => fetchJobsOldEditSeed(supabase, numId))
+      : Promise.resolve(null);
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense
+    <SeedStream
+      promise={seedPromise}
       fallback={<PageLoader icon={ClipboardList} label="Loading Job Entry..." tone="blue" />}
     >
-      <JobsOldClient initial={initial} />
-    </Suspense>
+      {(initial) => <JobsOldClient initial={initial} />}
+    </SeedStream>
   );
 }

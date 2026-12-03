@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import SupplierDuesReportClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchSupplierDuesSeed } from "./supplierDuesSeed";
 
 export const metadata = {
@@ -12,13 +12,18 @@ export const dynamic = "force-dynamic";
 export default async function SupplierDuesReportPage() {
   // Poora report ek hi default view hai (koi server filter nahi) — pehla paint
   // server seed se, fail hone par client apna purana fetch chalata hai.
-  const initial = await loadStaffSeed("Supplier dues report", (supabase) =>
+  const seedPromise = fetchStaffSeedData("Supplier dues report", (supabase) =>
     fetchSupplierDuesSeed(supabase)
   );
 
+  await requireStaffSeedAuth();
+
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <SupplierDuesReportClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <SupplierDuesReportClient initial={initial} />}
+    </SeedStream>
   );
 }

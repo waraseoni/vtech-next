@@ -7,6 +7,7 @@
 // Behavior 1:1 same — sirf pehla paint server se aata hai.
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import ZoomableImage from "@/components/ZoomableImage";
 import { safeImageSrc } from "@/lib/image-utils";
@@ -38,9 +39,13 @@ import {
   Plus,
   ShieldCheck,
 } from "lucide-react";
-import QuickScanModal from "./components/QuickScanModal";
-import ProductFormModal from "@/components/ProductFormModal";
 import PageLoader from "@/components/PageLoader";
+import { warmChunksOnIdle } from "@/lib/chunkWarmup";
+
+// PERF (audit 1 Dec 2026): scan/form modals pehli render par hi nahi khulte —
+// static imports route ke initial JS me 500-600 LOC aur QR libraries le aate the.
+const QuickScanModal = dynamic(() => import("./components/QuickScanModal"), { ssr: false });
+const ProductFormModal = dynamic(() => import("@/components/ProductFormModal"), { ssr: false });
 import {
   printBarcodeLabels,
   safeBarcode,
@@ -198,6 +203,17 @@ export function InventoryClient({
     mq.addEventListener("change", h);
     return () => mq.removeEventListener("change", h);
   }, []);
+
+  // PERF (audit, 1 Dec 2026): lazy modals ke chunks idle par warm — pehla
+  // scan/add open bhi instant (slow/saveData par helper khud skip karta hai).
+  useEffect(
+    () =>
+      warmChunksOnIdle([
+        () => import("./components/QuickScanModal"),
+        () => import("@/components/ProductFormModal"),
+      ]),
+    []
+  );
 
   // ── Fetch (full refresh: Refresh button + scan/add modal onSaved) ────────
   const fetchProducts = useCallback(async (): Promise<ProductStock[]> => {

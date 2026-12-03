@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { formatIST, todayIST, currentMonthIST, parseISTDate } from "@/lib/dateUtils";
-import WaPreviewModal from "@/components/WaPreviewModal";
+import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { JOB_STATUS } from "@/lib/status-colors";
 import { toast } from "@/lib/toast";
 

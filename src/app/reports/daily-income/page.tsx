@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import DailyIncomeReportClient from "./client";
-import { loadStaffSeed } from "@/lib/server-seed";
+import { SeedStream } from "@/components/SeedStream";
+import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { fetchDailyIncomeSeed } from "./dailyIncomeSeed";
 
 export const metadata = {
@@ -19,13 +19,19 @@ export default async function DailyIncomeReportPage({
 
   // Sirf default view (aaj) server par seed hota hai — URL filters par client
   // apna purana supabase fetch chalata hai.
-  const initial = hasUrlFilter
-    ? null
-    : await loadStaffSeed("Daily income report", (supabase) => fetchDailyIncomeSeed(supabase));
+  // NAV PERF: auth gate bahar, seed promise Suspense ke andar.
+  const seedPromise = hasUrlFilter
+    ? Promise.resolve(null)
+    : fetchStaffSeedData("Daily income report", (supabase) => fetchDailyIncomeSeed(supabase));
+
+  await requireStaffSeedAuth();
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading report...</div>}>
-      <DailyIncomeReportClient initial={initial} />
-    </Suspense>
+    <SeedStream
+      promise={seedPromise}
+      fallback={<div className="p-8 text-center">Loading report...</div>}
+    >
+      {(initial) => <DailyIncomeReportClient initial={initial} />}
+    </SeedStream>
   );
 }
