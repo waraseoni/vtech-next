@@ -573,10 +573,13 @@ html[data-theme="light"] {
     color: #0f172a !important; /* Fully dark icons for visibility */
   }
 
-  /* Table cells */
+  /* Table cells — sirf border theme karo. Text color force karne se
+     explicit amount colors (inline ya text-rose/text-emerald classes) light
+     theme me black ho jaate the — supplier ledger ke balance/debit/credit
+     aur ledger-print statement dono par. Default text body/panel se inherit
+     hota hai, isliye blanket color override hata diya. */
   table td,
   table th {
-    color: var(--app-text) !important;
     border-color: var(--app-border) !important;
   }
 
@@ -849,6 +852,13 @@ html[data-theme="dark"] .vtech-pro {
   th:last-child {
     display: none !important;
   }
+
+  /* Ledger statement ka last column Balance hai — use kabhi hide na karo.
+     Warna print/Ctrl+P par balance column kat jaata hai. */
+  #supplier-ledger-statement th:last-child,
+  #supplier-ledger-statement td:last-child {
+    display: table-cell !important;
+  }
 }
 /* ============================================
    LIGHT MODE - COMPREHENSIVE OVERRIDES (v2)
@@ -945,6 +955,9 @@ html[data-theme="light"] {
   .text-teal-400 {
     color: #0d9488 !important;
   }
+  .text-emerald-400 {
+    color: #047857 !important;
+  }
   .text-green-400 {
     color: #16a34a !important;
   }
@@ -956,6 +969,9 @@ html[data-theme="light"] {
   }
   .text-orange-400 {
     color: #ea580c !important;
+  }
+  .text-red-400 {
+    color: #dc2626 !important;
   }
   .text-rose-400 {
     color: #e11d48 !important;

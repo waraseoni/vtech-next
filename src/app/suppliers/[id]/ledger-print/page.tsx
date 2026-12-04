@@ -154,7 +154,10 @@ export default function SupplierLedgerPrintPage() {
     searchParams.get("gst") === "gst" ? "gst" : "non_gst"
   );
   const [gstRate, setGstRate] = useState(() => {
-    const r = Number(searchParams.get("gstRate"));
+    const raw = searchParams.get("gstRate");
+    // Param missing ho to Number(null) = 0 hota hai — usse default 18% ka
+    // GST summary galti se 0% dikhata tha. Sirf valid explicit rate lo.
+    const r = raw == null ? NaN : Number(raw);
     return GST_RATES.includes(r) ? r : 18;
   });
   const [filterOpen, setFilterOpen] = useState(true);
@@ -196,6 +199,7 @@ export default function SupplierLedgerPrintPage() {
   );
 
   const filtered = useMemo(() => filterLedger(entries, filterValues), [entries, filterValues]);
+  const filteredSummary = useMemo(() => summariseLedger(filtered), [filtered]);
   const rows = useMemo(() => displayLedgerRows(filtered), [filtered]);
 
   const isFiltered = Boolean(
@@ -217,7 +221,14 @@ export default function SupplierLedgerPrintPage() {
   const closing = summary.closing;
   const balanceType = closing > 0.005 ? "payable" : closing < -0.005 ? "advance" : "settled";
 
-  const gstBase = isFiltered ? summary.purchases : allSummary.purchases;
+  // GST base bhi active filters (date/type/status/search) ko follow kare,
+  // warna table filtered hota tha par GST summary purane totals dikhata tha.
+  const gstBase = round2(
+    filtered.reduce(
+      (sum, entry) => (entry.type === "purchase" && !entry.informational ? sum + entry.debit : sum),
+      0
+    )
+  );
   const gstAmount = round2((gstBase * gstRate) / 100);
   const cgstAmount = round2(gstAmount / 2);
   const sgstAmount = round2(gstAmount - cgstAmount);
@@ -330,11 +341,37 @@ export default function SupplierLedgerPrintPage() {
     thead tr { background: #001f3f !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     tfoot tr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     tr { page-break-inside: avoid; }
-    @page { margin: 0.7cm; size: A4 portrait; }
+    @page { margin: 1.2cm; size: A4 portrait; }
     @media print {
       body { padding: 0; }
       thead { display: table-header-group; }
       tfoot { display: table-row-group; }
+      /* Content must never be clipped: balance column last me hai. */
+      .ledger-table-wrap { overflow: visible !important; }
+      table { width: 100% !important; table-layout: fixed !important; }
+      th, td {
+        white-space: normal !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+      }
+      /* Type badge inline-block hai aur nowrap hota hai — print me
+         "Freight · supplier paid" Reference column par overlap karta tha. */
+      .ledger-type-badge {
+        white-space: normal !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+      }
+      th { font-size: 8px !important; padding: 4px 3px !important; }
+      td { font-size: 8.5px !important; padding: 3px 3px !important; }
+      th:nth-child(1) { width: 4%; }
+      th:nth-child(2) { width: 9%; }
+      th:nth-child(3) { width: 10%; }
+      th:nth-child(4) { width: 11%; }
+      th:nth-child(5) { width: 25%; }
+      th:nth-child(6) { width: 10%; }
+      th:nth-child(7) { width: 10%; }
+      th:nth-child(8) { width: 10%; }
+      th:nth-child(9) { width: 11%; }
     }
   </style>
 </head>
@@ -904,9 +941,17 @@ ${el.innerHTML}
                 title="Display Period Summary"
                 items={[
                   { label: "Opening", value: inr(summary.opening), color: "#6b7280" },
-                  { label: "Purchases", value: inr(summary.purchases), color: "#b91c1c" },
-                  { label: "Supplier Freight", value: inr(summary.freight), color: "#b45309" },
-                  { label: "Payments", value: inr(summary.payments), color: "#15803d" },
+                  {
+                    label: "Purchases",
+                    value: inr(filteredSummary.purchases),
+                    color: "#b91c1c",
+                  },
+                  {
+                    label: "Supplier Freight",
+                    value: inr(filteredSummary.freight),
+                    color: "#b45309",
+                  },
+                  { label: "Payments", value: inr(filteredSummary.payments), color: "#15803d" },
                   {
                     label: "Closing Due",
                     value: inr(summary.closing),
@@ -914,7 +959,7 @@ ${el.innerHTML}
                   },
                   {
                     label: "Freight Paid By Us (Info)",
-                    value: inr(summary.directFreight),
+                    value: inr(filteredSummary.directFreight),
                     color: "#0369a1",
                   },
                 ]}
@@ -941,7 +986,7 @@ ${el.innerHTML}
                     marginBottom: 6,
                   }}
                 >
-                  GST Summary {isFiltered ? "(Period)" : "(All Time)"} — {gstRate}%
+                  GST Summary {isFiltered ? "(Filtered)" : "(All Time)"} — {gstRate}%
                 </div>
                 <div
                   style={{
@@ -988,7 +1033,7 @@ ${el.innerHTML}
               </div>
             )}
 
-            <div style={{ overflowX: "auto" }}>
+            <div className="ledger-table-wrap" style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10.5 }}>
                 <thead>
                   <tr style={{ background: "#001f3f", color: "#fff" }}>
@@ -1183,11 +1228,47 @@ ${el.innerHTML}
             max-width: 100% !important;
             padding: 0 !important;
           }
-          table { page-break-inside: auto; }
+          /* Last column Balance hai — global print CSS use hide karta hai,
+             isliye statement ke andar use force-visible rakho. */
+          #supplier-ledger-statement th:last-child,
+          #supplier-ledger-statement td:last-child {
+            display: table-cell !important;
+          }
+          #supplier-ledger-statement .ledger-table-wrap {
+            overflow: visible !important;
+          }
+          #supplier-ledger-statement table {
+            width: 100% !important;
+            table-layout: fixed !important;
+            page-break-inside: auto;
+          }
+          #supplier-ledger-statement th,
+          #supplier-ledger-statement td {
+            white-space: normal !important;
+            word-break: break-word !important;
+            overflow-wrap: anywhere !important;
+          }
+          #supplier-ledger-statement th {
+            font-size: 8px !important;
+            padding: 4px 3px !important;
+          }
+          #supplier-ledger-statement td {
+            font-size: 8.5px !important;
+            padding: 3px 3px !important;
+          }
+          #supplier-ledger-statement th:nth-child(1) { width: 4%; }
+          #supplier-ledger-statement th:nth-child(2) { width: 9%; }
+          #supplier-ledger-statement th:nth-child(3) { width: 10%; }
+          #supplier-ledger-statement th:nth-child(4) { width: 11%; }
+          #supplier-ledger-statement th:nth-child(5) { width: 25%; }
+          #supplier-ledger-statement th:nth-child(6) { width: 10%; }
+          #supplier-ledger-statement th:nth-child(7) { width: 10%; }
+          #supplier-ledger-statement th:nth-child(8) { width: 10%; }
+          #supplier-ledger-statement th:nth-child(9) { width: 11%; }
           tr { page-break-inside: avoid; }
           thead { display: table-header-group; }
           thead tr, tfoot tr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          @page { margin: 0.7cm; size: A4 portrait; }
+          @page { margin: 1.2cm; size: A4 portrait; }
         }
       `}</style>
     </div>
@@ -1227,6 +1308,7 @@ function StatementHeader({
     >
       <div>
         {firm.logo ? (
+          /* eslint-disable-next-line @next/next/no-img-element -- print layout uses dynamic firm logo URL */
           <img
             src={firm.logo}
             alt="Logo"
@@ -1481,6 +1563,7 @@ function LedgerRow({
       <td style={tdNowrap}>{fmtDateShort(entry.date)}</td>
       <td style={td}>
         <span
+          className="ledger-type-badge"
           style={{
             display: "inline-block",
             padding: "2px 6px",
