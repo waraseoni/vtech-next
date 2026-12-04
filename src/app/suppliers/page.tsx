@@ -1,8 +1,8 @@
 // ─── Sprint 4 #17 (SSR pilot): suppliers list server-rendered ───────────────
 // Pehla data server se aata hai (cookies session + RLS), interactivity
-// SuppliersClient me. Dues math lib (supplierPayments) ko mirror karta hai —
-// lib "use client" hai isliye server par import nahi ho sakta.
+// SuppliersClient me. Dues math shared `supplierDuesMath` se aata hai (ek hi rule).
 import { getServerSupabase } from "@/lib/api-auth";
+import { computeSupplierDues } from "@/lib/supplierDuesMath";
 import { SuppliersClient, type RawPersonRow, type RawPhoneRow } from "./SuppliersClient";
 import type { SupplierRow } from "@/components/SupplierFormModal";
 
@@ -34,24 +34,27 @@ export default async function SuppliersPage() {
     supabase.from("supplier_contact_persons").select("id, supplier_id, name, role, is_primary"),
     supabase.from("supplier_contact_phones").select("id, person_id, label, phone, is_primary"),
     supabase.from("supplier_payments").select("supplier_id, amount"),
-    supabase.from("purchase_orders").select("supplier_id, total_amount"),
+    // `*` intentional: freight_paid_by missing column par bhi query safe rahe.
+    supabase.from("purchase_orders").select("*"),
   ]);
 
-  // Dues: billed (PO) − paid, per supplier (lib mirror)
-  const paidBySupplier: Record<number, number> = {};
-  for (const p of (payments || []) as { supplier_id: number; amount: number }[]) {
-    paidBySupplier[p.supplier_id] = (paidBySupplier[p.supplier_id] || 0) + Number(p.amount || 0);
-  }
-  const billedBySupplier: Record<number, number> = {};
-  for (const po of (pos || []) as { supplier_id: number; total_amount: number }[]) {
-    billedBySupplier[po.supplier_id] =
-      (billedBySupplier[po.supplier_id] || 0) + Number(po.total_amount || 0);
-  }
+  // Dues: billed (non-cancelled PO) − paid, per supplier (shared lib)
+  const dues = computeSupplierDues({
+    suppliers: (suppliers || []) as { id: number; name: string }[],
+    payments: (payments || []) as { supplier_id: number | null; amount: number | null }[],
+    pos: (pos || []) as {
+      supplier_id: number | null;
+      total_amount: number | null;
+      status: string | null;
+      expenses?: number | null;
+      freight_paid_by?: string | null;
+    }[],
+  });
   const initialDues: Record<number, number> = {};
-  for (const s of (suppliers || []) as { id: number }[]) {
-    const billed = billedBySupplier[s.id] || 0;
-    const paid = paidBySupplier[s.id] || 0;
-    initialDues[s.id] = Math.round((billed - paid) * 100) / 100;
+  const initialUnpricedCounts: Record<number, number> = {};
+  for (const row of dues) {
+    initialDues[row.supplierId] = row.outstanding;
+    initialUnpricedCounts[row.supplierId] = row.unpricedCount;
   }
 
   return (
@@ -60,6 +63,7 @@ export default async function SuppliersPage() {
       initialPersons={(personRows || []) as RawPersonRow[]}
       initialPhones={(phoneRows || []) as RawPhoneRow[]}
       initialDues={initialDues}
+      initialUnpricedCounts={initialUnpricedCounts}
       initialRole={role}
       initialError={error?.message ?? null}
     />

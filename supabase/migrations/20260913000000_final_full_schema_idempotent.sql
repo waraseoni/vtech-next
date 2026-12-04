@@ -1138,6 +1138,8 @@ do $$ begin
 
   -- PO pricing flow: expenses (freight/handling) total — received at receive time
   alter table public.purchase_orders add column if not exists expenses numeric(12,2) default 0;
+  -- Supplier khata: freight kisne pay kiya ('us' | 'supplier') — 20261204
+  alter table public.purchase_orders add column if not exists freight_paid_by text default 'us' not null;
 exception when duplicate_column then null; end $$;
 
 do $$ begin

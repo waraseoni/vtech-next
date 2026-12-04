@@ -1,6 +1,9 @@
 "use client";
 import { supabase, getCachedUser } from "@/lib/supabase";
 import { logActivity } from "@/lib/activity";
+import { computeSupplierDues, type SupplierDues } from "./supplierDuesMath";
+
+export type { SupplierDues };
 
 export type PaymentMode = "cash" | "upi" | "bank_transfer" | "cheque" | "adjustment";
 
@@ -23,14 +26,6 @@ export type SupplierPayment = {
   created_by: number | null;
   date_created: string;
   contact_person_id?: number | null;
-};
-
-export type SupplierDues = {
-  supplierId: number;
-  name: string;
-  billed: number;
-  paid: number;
-  outstanding: number;
 };
 
 /** Logged-in user ka numeric mechanic_id (profiles.mechanic_id → users.id mapping). */
@@ -230,9 +225,10 @@ export async function updateSupplierPayment(
 }
 
 /**
- * Har supplier ka outstanding (due) — billed = Σ PO total_amount,
- * paid = Σ supplier_payments. Koi PO kam se kam ho ya na ho dono cases safe.
- * supplierIds empty → sab active suppliers.
+ * Har supplier ka outstanding (due) — billed = Σ non-cancelled PO total_amount
+ * + supplier-paid freight, paid = Σ supplier_payments. Cancelled POs due me
+ * count nahi hote; received PO jiska total 0 hai `unpricedCount` me aata hai
+ * (UI warning ke liye). supplierIds empty → sab active suppliers.
  */
 export async function fetchSupplierDues(supplierIds?: number[]): Promise<SupplierDues[]> {
   let supQuery = supabase.from("suppliers").select("id, name").eq("delete_flag", 0);
@@ -241,29 +237,20 @@ export async function fetchSupplierDues(supplierIds?: number[]): Promise<Supplie
   const [{ data: suppliers }, { data: payments }, { data: pos }] = await Promise.all([
     supQuery.order("name"),
     supabase.from("supplier_payments").select("supplier_id, amount"),
-    supabase.from("purchase_orders").select("supplier_id, total_amount"),
+    // `*` intentional: naya freight_paid_by column purane DB par missing ho
+    // to query fail na ho (code missing field ko 'us' maanta hai).
+    supabase.from("purchase_orders").select("*"),
   ]);
 
-  const paidBySupplier: Record<number, number> = {};
-  for (const p of (payments || []) as { supplier_id: number; amount: number }[]) {
-    paidBySupplier[p.supplier_id] = (paidBySupplier[p.supplier_id] || 0) + Number(p.amount || 0);
-  }
-
-  const billedBySupplier: Record<number, number> = {};
-  for (const po of (pos || []) as { supplier_id: number; total_amount: number }[]) {
-    billedBySupplier[po.supplier_id] =
-      (billedBySupplier[po.supplier_id] || 0) + Number(po.total_amount || 0);
-  }
-
-  return ((suppliers as { id: number; name: string }[]) || []).map((s) => {
-    const billed = billedBySupplier[s.id] || 0;
-    const paid = paidBySupplier[s.id] || 0;
-    return {
-      supplierId: s.id,
-      name: s.name,
-      billed,
-      paid,
-      outstanding: Math.round((billed - paid) * 100) / 100,
-    };
+  return computeSupplierDues({
+    suppliers: (suppliers || []) as { id: number; name: string }[],
+    payments: (payments || []) as { supplier_id: number | null; amount: number | null }[],
+    pos: (pos || []) as {
+      supplier_id: number | null;
+      total_amount: number | null;
+      status: string | null;
+      expenses?: number | null;
+      freight_paid_by?: string | null;
+    }[],
   });
 }

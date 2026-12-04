@@ -31,6 +31,8 @@ export type PurchaseOrdersPO = {
   expected_date: string | null;
   notes: string;
   total_amount: number;
+  expenses?: number | null;
+  freight_paid_by?: "us" | "supplier" | null;
   received_date: string | null;
   date_created: string;
   items: PurchaseOrdersItem[];
@@ -48,12 +50,8 @@ export async function fetchPurchaseOrdersSeed(
   supabase: SupabaseClient
 ): Promise<PurchaseOrdersSeed> {
   const [poRes, supRes, personRes, sysRes] = await Promise.all([
-    supabase
-      .from("purchase_orders")
-      .select(
-        "id, po_code, supplier_id, contact_person_id, transaction_id, status, expected_date, notes, total_amount, received_date, date_created"
-      )
-      .order("date_created", { ascending: false }),
+    // `*` intentional: naya freight_paid_by column missing DB par bhi safe.
+    supabase.from("purchase_orders").select("*").order("date_created", { ascending: false }),
     supabase.from("suppliers").select("id, name, contact").eq("delete_flag", 0),
     supabase
       .from("supplier_contact_persons")
@@ -82,6 +80,8 @@ export async function fetchPurchaseOrdersSeed(
     expected_date: string | null;
     notes: string;
     total_amount: number;
+    expenses?: number | null;
+    freight_paid_by?: "us" | "supplier" | null;
     received_date: string | null;
     date_created: string;
   }>;

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { todayIST } from "@/lib/dateUtils";
-import { fetchSupplierDues } from "@/lib/supplierPayments";
+import { fetchSupplierDues, type SupplierDues } from "@/lib/supplierPayments";
 import type { SupplierDuesSeed } from "./supplierDuesSeed";
 import {
   ArrowLeft,
@@ -32,9 +32,7 @@ type Props = { initial?: SupplierDuesSeed | null };
 export default function SupplierDuesReport({ initial }: Props) {
   const seedReady = !!initial;
   const [loading, setLoading] = useState(!seedReady);
-  const [rows, setRows] = useState<
-    { supplierId: number; name: string; billed: number; paid: number; outstanding: number }[]
-  >(seedReady && initial ? initial.rows : []);
+  const [rows, setRows] = useState<SupplierDues[]>(seedReady && initial ? initial.rows : []);
   const [search, setSearch] = useState("");
   const [firmName, setFirmName] = useState(seedReady && initial ? initial.firmName : "");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -212,6 +210,11 @@ export default function SupplierDuesReport({ initial }: Props) {
                         >
                           <Truck size={13} className="text-muted-2" /> {r.name}
                         </Link>
+                        {r.unpricedCount > 0 && (
+                          <span className="mt-1 flex w-fit items-center gap-1 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-black text-amber-400">
+                            {r.unpricedCount} unpriced PO{r.unpricedCount === 1 ? "" : "s"}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-right font-bold text-app-2">
                         {inr(r.billed)}
@@ -222,7 +225,12 @@ export default function SupplierDuesReport({ initial }: Props) {
                       <td className="px-4 py-3 text-right">
                         {r.outstanding === 0 ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-400">
-                            <Wallet size={11} /> SETTLED
+                            <Wallet size={11} />{" "}
+                            {r.unpricedCount > 0 ? (
+                              <span className="text-amber-400">UNPRICED — DUE PENDING</span>
+                            ) : (
+                              "SETTLED"
+                            )}
                           </span>
                         ) : (
                           <span

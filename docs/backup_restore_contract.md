@@ -443,6 +443,7 @@ Last synced: 4 Dec 2026 · Source: `supabase/migrations/*.sql`
 - `purchase_orders.date_updated`
 - `purchase_orders.expected_date`
 - `purchase_orders.expenses`
+- `purchase_orders.freight_paid_by`
 - `purchase_orders.id`
 - `purchase_orders.notes`
 - `purchase_orders.po_code`

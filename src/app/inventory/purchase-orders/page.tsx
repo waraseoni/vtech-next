@@ -9,6 +9,7 @@ import { todayIST } from "@/lib/dateUtils";
 import SearchableSelect from "@/components/SearchableSelect";
 import SupplierPicker from "@/components/SupplierPicker";
 import { logActivity } from "@/lib/activity";
+import { updatePoFreightPayer, type FreightPayer } from "@/lib/poFreight";
 import { toast } from "@/lib/toast";
 import PageLoader from "@/components/PageLoader";
 import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
@@ -50,6 +51,8 @@ interface PO {
   expected_date: string | null;
   notes: string;
   total_amount: number;
+  expenses?: number | null;
+  freight_paid_by?: "us" | "supplier" | null;
   received_date: string | null;
   date_created: string;
   items: POItem[];
@@ -125,12 +128,8 @@ export default function PurchaseOrdersPage() {
   const fetchPos = useCallback(async (): Promise<PurchaseOrdersSeed> => {
     try {
       const [poRes, supRes, personRes, sysRes] = await Promise.all([
-        supabase
-          .from("purchase_orders")
-          .select(
-            "id, po_code, supplier_id, contact_person_id, transaction_id, status, expected_date, notes, total_amount, received_date, date_created"
-          )
-          .order("date_created", { ascending: false }),
+        // `*` intentional: naya freight_paid_by column missing DB par bhi safe.
+        supabase.from("purchase_orders").select("*").order("date_created", { ascending: false }),
         supabase.from("suppliers").select("id, name, contact").eq("delete_flag", 0),
         supabase
           .from("supplier_contact_persons")
@@ -157,6 +156,8 @@ export default function PurchaseOrdersPage() {
         expected_date: string | null;
         notes: string;
         total_amount: number;
+        expenses?: number | null;
+        freight_paid_by?: "us" | "supplier" | null;
         received_date: string | null;
         date_created: string;
       }>;
@@ -303,11 +304,16 @@ export default function PurchaseOrdersPage() {
   }, [modalOpen]);
 
   const updateStatus = async (po: PO, status: POStatus) => {
+    if (status === "received") {
+      toast.error(
+        "Status se 'received' mat karo — Receive flow use karo (price capture ke saath)."
+      );
+      return;
+    }
     if (!confirm(`Mark PO ${po.po_code} as "${status}"?`)) return;
     setActing(po.id);
     try {
       const payload: Record<string, unknown> = { status, date_updated: new Date().toISOString() };
-      if (status === "received") payload.received_date = todayIST();
       const { error } = await supabase.from("purchase_orders").update(payload).eq("id", po.id);
       if (error) throw error;
       await logActivity(
@@ -330,6 +336,8 @@ export default function PurchaseOrdersPage() {
       lineQtys: Record<number, number>;
       lineCosts: Record<number, { unit_cost: number; sell_price: number }>;
       expenses: number;
+      freightPaidBy: FreightPayer;
+      allowUnpriced: boolean;
     }
   ) => {
     setActing(target.id);
@@ -347,6 +355,11 @@ export default function PurchaseOrdersPage() {
         })
         .filter((l) => l.qty > 0);
       if (lines.length === 0) throw new Error("Enter a quantity for at least one item");
+      if (!payload.allowUnpriced && lines.some((l) => l.unit_cost <= 0)) {
+        throw new Error(
+          "Har received line ka purchase price > 0 required hai. Price nahi hai to 'Unpriced' confirm karo."
+        );
+      }
 
       const { data, error } = await supabase.rpc("receive_po_receipt", {
         p_po_id: target.id,
@@ -359,11 +372,18 @@ export default function PurchaseOrdersPage() {
         0
       );
 
+      const freight = await updatePoFreightPayer(target.id, payload.freightPaidBy);
+      if (!freight.ok) {
+        toast.warning(
+          "PO receive ho gaya, par freight payer save nahi hua. Migration 20261204 apply karo."
+        );
+      }
+
       await logActivity(
         "PO Received",
         "Inventory",
         target.id,
-        `PO: ${target.po_code} | ${lines.length} line(s) received (${totalReceived} units in)`
+        `PO: ${target.po_code} | ${lines.length} line(s) received (${totalReceived} units in) | freight by ${payload.freightPaidBy}`
       );
       setReceiveTarget(null);
       refetchPos();
@@ -1323,6 +1343,8 @@ function ReceiveStockModal({
     lineQtys: Record<number, number>;
     lineCosts: Record<number, { unit_cost: number; sell_price: number }>;
     expenses: number;
+    freightPaidBy: FreightPayer;
+    allowUnpriced: boolean;
   }) => void;
 }) {
   const [qtys, setQtys] = useState<Record<number, number>>(() => {
@@ -1334,6 +1356,10 @@ function ReceiveStockModal({
   });
   const [costs, setCosts] = useState<Record<number, { unit_cost: number; sell_price: number }>>({});
   const [expenses, setExpenses] = useState(0);
+  const [freightPaidBy, setFreightPaidBy] = useState<FreightPayer>(
+    target.freight_paid_by === "supplier" ? "supplier" : "us"
+  );
+  const [allowUnpriced, setAllowUnpriced] = useState(false);
 
   const totalReceiving = target.items.reduce((s, i) => s + (qtys[i.product_id] || 0), 0);
   const allFull = target.items.every(
@@ -1343,6 +1369,12 @@ function ReceiveStockModal({
   const getCost = (pid: number) => costs[pid]?.unit_cost || 0;
   const getSell = (pid: number) => costs[pid]?.sell_price || 0;
   const getExpensePerUnit = totalReceiving > 0 ? expenses / totalReceiving : 0;
+  const receivingLines = target.items.filter((i) => (qtys[i.product_id] || 0) > 0);
+  const missingPriceLines = receivingLines.filter((i) => getCost(i.product_id) <= 0);
+  const dueImpact =
+    receivingLines.reduce((s, i) => s + (qtys[i.product_id] || 0) * getCost(i.product_id), 0) +
+    (freightPaidBy === "supplier" ? expenses : 0);
+  const blockSubmit = totalReceiving > 0 && missingPriceLines.length > 0 && !allowUnpriced;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
@@ -1373,7 +1405,7 @@ function ReceiveStockModal({
 
         <div className="px-5 py-4 space-y-3 overflow-y-auto">
           {/* PO Expenses */}
-          <div className="bg-panel-2 border border-app rounded-xl p-3">
+          <div className="bg-panel-2 border border-app rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold text-app-2">Total PO Expenses</div>
@@ -1393,6 +1425,40 @@ function ReceiveStockModal({
                   className="w-28 px-3 py-2 bg-panel border border-app text-app-2 rounded-lg outline-none focus:border-emerald-500/60 text-sm text-right"
                 />
               </div>
+            </div>
+            <div>
+              <p className="mb-1 text-[9px] font-extrabold uppercase tracking-widest text-muted-2">
+                Freight kisne pay kiya?
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setFreightPaidBy("us")}
+                  className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                    freightPaidBy === "us"
+                      ? "border-sky-500/30 bg-sky-500/15 text-sky-400"
+                      : "border-app bg-panel text-muted hover:text-app-2"
+                  }`}
+                >
+                  Humne direct pay kiya
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFreightPaidBy("supplier")}
+                  className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                    freightPaidBy === "supplier"
+                      ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
+                      : "border-app bg-panel text-muted hover:text-app-2"
+                  }`}
+                >
+                  Supplier ne pay kiya — due me add
+                </button>
+              </div>
+              <p className="mt-1 text-[10px] text-muted-2">
+                {freightPaidBy === "supplier"
+                  ? "Freight amount supplier ke khate me payable add hoga."
+                  : "Freight stock cost me add hoga, par supplier due nahi badhega."}
+              </p>
             </div>
           </div>
 
@@ -1510,6 +1576,28 @@ function ReceiveStockModal({
               Nothing left to receive on this PO.
             </p>
           )}
+
+          {missingPriceLines.length > 0 && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3">
+              <p className="text-xs font-black text-amber-400">
+                Purchase price missing: {missingPriceLines.map((i) => i.product_name).join(", ")}
+              </p>
+              <p className="mt-1 text-[10px] text-amber-200/80">
+                Price ke bina receive karoge to supplier due ₹0 rahega.
+              </p>
+              <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] font-bold text-amber-300">
+                <input
+                  type="checkbox"
+                  checked={allowUnpriced}
+                  onChange={(e) => setAllowUnpriced(e.target.checked)}
+                  className="mt-0.5 accent-amber-500"
+                />
+                <span>
+                  Price abhi nahi hai — Unpriced ke roop me save karo (baad me correct karna)
+                </span>
+              </label>
+            </div>
+          )}
         </div>
 
         <div className="px-5 py-4 border-t border-app flex items-center gap-3">
@@ -1529,6 +1617,15 @@ function ReceiveStockModal({
                 ? "Will mark PO as Received"
                 : "PO stays Partially Received"}
             </span>
+            <span className="mt-1 block text-[10px] font-bold text-amber-400">
+              {missingPriceLines.length > 0
+                ? allowUnpriced
+                  ? "Missing-price lines supplier due me add nahi honge"
+                  : "Enter price to post supplier due"
+                : `Supplier due +₹${dueImpact.toLocaleString("en-IN", {
+                    maximumFractionDigits: 2,
+                  })}`}
+            </span>
           </div>
           <button
             type="button"
@@ -1539,8 +1636,16 @@ function ReceiveStockModal({
           </button>
           <button
             type="button"
-            disabled={busy || totalReceiving <= 0}
-            onClick={() => onSubmit({ lineQtys: qtys, lineCosts: costs, expenses })}
+            disabled={busy || totalReceiving <= 0 || blockSubmit}
+            onClick={() =>
+              onSubmit({
+                lineQtys: qtys,
+                lineCosts: costs,
+                expenses,
+                freightPaidBy,
+                allowUnpriced,
+              })
+            }
             className="flex items-center gap-2 px-6 py-3 rounded-xl font-extrabold text-sm transition-all active:scale-[0.98] disabled:opacity-60 shadow-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20"
           >
             {busy ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}

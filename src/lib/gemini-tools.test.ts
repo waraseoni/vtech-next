@@ -404,3 +404,26 @@ describe("AI payment allocation / payment_state awareness", () => {
     expect(fx.ors.some((clause) => clause.includes("payment_state"))).toBe(false);
   });
 });
+
+// Supplier dues / unpriced PO rule (AGENTS.md golden rule: prompt drift mat karo).
+describe("AI supplier due awareness", () => {
+  it("prompt supplier due formula, unpriced PO aur correction route batata hai", () => {
+    const prompt = buildSystemPrompt("staff");
+
+    expect(prompt).toContain("Supplier dues (khata)");
+    expect(prompt).toContain("non-cancelled purchase_orders.total_amount");
+    expect(prompt).toContain("supplier_payments.amount");
+    expect(prompt).toContain("freight_paid_by='supplier'");
+    expect(prompt).toContain("Cancelled PO kabhi due me count nahi hota");
+    expect(prompt).toContain("purchase price > 0");
+    expect(prompt).toContain("unpriced");
+    expect(prompt).toContain("Enter Invoice Price");
+    expect(prompt).toContain("weighted-average cost_price");
+    expect(prompt).toContain("supplier due me nahi (sirf info)");
+    expect(prompt).toContain("/inventory/purchase-orders/{id}");
+    expect(prompt).toContain("/suppliers/{id}/ledger");
+    expect(prompt).toContain("/suppliers/{id}/ledger-print");
+    expect(prompt).toContain("GST ya Non-GST");
+    expect(prompt).toContain("product HSN");
+  });
+});

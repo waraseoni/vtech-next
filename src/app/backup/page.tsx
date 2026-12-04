@@ -174,6 +174,8 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     "expected_date",
     "notes",
     "total_amount",
+    "expenses",
+    "freight_paid_by",
     "received_date",
     "date_created",
     "date_updated",

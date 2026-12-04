@@ -62,6 +62,7 @@ export interface SuppliersInitial {
   initialPersons: RawPersonRow[];
   initialPhones: RawPhoneRow[];
   initialDues: Record<number, number>;
+  initialUnpricedCounts: Record<number, number>;
   initialRole: string;
   initialError: string | null;
 }
@@ -179,6 +180,7 @@ export function SuppliersClient({
   initialPersons,
   initialPhones,
   initialDues,
+  initialUnpricedCounts,
   initialRole,
   initialError,
 }: SuppliersInitial) {
@@ -232,6 +234,7 @@ export function SuppliersClient({
         (phoneRows || []) as RawPhoneRow[]
       ),
       duesMap: Object.fromEntries(dues.map((d) => [d.supplierId, d.outstanding])),
+      unpricedMap: Object.fromEntries(dues.map((d) => [d.supplierId, d.unpricedCount])),
     };
   }, []);
 
@@ -248,11 +251,13 @@ export function SuppliersClient({
       rows: initialRows,
       personsMap: buildPersonsMap(initialPersons, initialPhones),
       duesMap: initialDues,
+      unpricedMap: initialUnpricedCounts,
     }),
   });
   const rows = data?.rows ?? [];
   const personsMap = data?.personsMap ?? {};
   const duesMap = data?.duesMap ?? {};
+  const unpricedMap = data?.unpricedMap ?? {};
   const err =
     queryErr instanceof Error
       ? queryErr.message
@@ -474,6 +479,17 @@ export function SuppliersClient({
                     align: "center",
                     render: (s) => {
                       const due = duesMap[s.id] ?? 0;
+                      const unpriced = unpricedMap[s.id] ?? 0;
+                      if (due === 0 && unpriced > 0) {
+                        return (
+                          <span
+                            title={`${unpriced} received PO${unpriced === 1 ? "" : "s"} without purchase price — due pending`}
+                            className="inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border bg-amber-500/10 border-amber-500/20 text-amber-400"
+                          >
+                            UNPRICED
+                          </span>
+                        );
+                      }
                       return (
                         <span
                           className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${
@@ -538,6 +554,7 @@ export function SuppliersClient({
               <div className="divide-y divide-[#1a2234]">
                 {filtered.map((s) => {
                   const due = duesMap[s.id] ?? 0;
+                  const unpriced = unpricedMap[s.id] ?? 0;
                   const place = [s.city, s.state].filter(Boolean).join(", ");
                   return (
                     <div key={s.id} className="px-4 py-4 space-y-3">
@@ -603,16 +620,22 @@ export function SuppliersClient({
                       {/* Due + city */}
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
+                          title={
+                            due === 0 && unpriced > 0
+                              ? `${unpriced} received PO${unpriced === 1 ? "" : "s"} without purchase price — due pending`
+                              : undefined
+                          }
                           className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                            due > 0
+                            due > 0 || (due === 0 && unpriced > 0)
                               ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
                               : due < 0
                                 ? "bg-red-500/10 border-red-500/20 text-red-400"
                                 : "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
                           }`}
                         >
-                          {due > 0 ? "Due " : due < 0 ? "Credit " : "Clear "}₹
-                          {Math.abs(due).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                          {due === 0 && unpriced > 0
+                            ? "Unpriced"
+                            : `${due > 0 ? "Due " : due < 0 ? "Credit " : "Clear "}₹${Math.abs(due).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
                         </span>
                         {place && (
                           <span className="flex items-center gap-1 text-[11px] text-muted">

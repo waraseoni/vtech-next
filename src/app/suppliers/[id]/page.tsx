@@ -45,6 +45,8 @@ import {
   Pencil,
   Trash2,
   Link2,
+  AlertTriangle,
+  BookOpen,
 } from "lucide-react";
 import PageLoader from "@/components/PageLoader";
 import SearchableSelect, { SearchableOption } from "@/components/SearchableSelect";
@@ -52,6 +54,7 @@ import { fetchStockByProducts } from "@/lib/inventoryStock";
 import { alertThreshold } from "@/lib/inventory";
 import { toast } from "@/lib/toast";
 import { waLink } from "@/lib/whatsapp";
+import { computeSupplierDues } from "@/lib/supplierDuesMath";
 
 // PERF (audit 1 Dec 2026): 900+ LOC supplier form only loads on edit/add.
 const SupplierFormModal = dynamic(() => import("@/components/SupplierFormModal"), { ssr: false });
@@ -117,6 +120,8 @@ type PurchaseOrder = {
   supplier_id: number;
   contact_person_id?: number | null;
   total_amount: number;
+  expenses?: number | null;
+  freight_paid_by?: "us" | "supplier" | null;
   status: "pending" | "ordered" | "partially_received" | "received" | "cancelled";
   date_created: string;
   received_date: string | null;
@@ -490,18 +495,29 @@ export default function SupplierDetailPage() {
   };
 
   const totalPOs = purchaseOrders.length;
-  const totalAmount = purchaseOrders.reduce((s, p) => s + (p.total_amount || 0), 0);
-  const receivedValue = purchaseOrders
+  // Cancelled PO payable nahi hota; supplier-paid freight due me add hota hai.
+  // Due math shared `supplierDuesMath` se — list/report ke saath ek hi rule.
+  const activePurchaseOrders = purchaseOrders.filter((p) => p.status !== "cancelled");
+  const [dues] = computeSupplierDues({
+    suppliers: [{ id, name: supplier?.name ?? "" }],
+    payments,
+    pos: purchaseOrders,
+  });
+  const totalAmount = dues?.billed ?? 0;
+  const totalPaid = dues?.paid ?? 0;
+  const outstanding = dues?.outstanding ?? 0;
+  const receivedValue = activePurchaseOrders
     .filter((p) => p.status === "received")
     .reduce((s, p) => s + (p.total_amount || 0), 0);
-  const pendingValue = purchaseOrders
+  const pendingValue = activePurchaseOrders
     .filter(
       (p) => p.status === "pending" || p.status === "ordered" || p.status === "partially_received"
     )
     .reduce((s, p) => s + (p.total_amount || 0), 0);
-
-  const totalPaid = payments.reduce((s, p) => s + (p.amount || 0), 0);
-  const outstanding = Math.round((totalAmount - totalPaid) * 100) / 100;
+  const unpricedPOs = activePurchaseOrders.filter(
+    (p) =>
+      (p.status === "received" || p.status === "partially_received") && (p.total_amount || 0) <= 0
+  );
 
   const openPayModal = () => {
     setPayAmount("");
@@ -611,12 +627,20 @@ export default function SupplierDetailPage() {
           >
             <ArrowLeft size={14} /> Back to Suppliers
           </Link>
-          <button
-            onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all"
-          >
-            <Edit3 size={13} /> Edit Supplier
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/suppliers/${id}/ledger`}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/25 rounded-xl text-xs font-bold transition-all"
+            >
+              <BookOpen size={13} /> Supplier Ledger
+            </Link>
+            <button
+              onClick={() => setShowModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all"
+            >
+              <Edit3 size={13} /> Edit Supplier
+            </button>
+          </div>
         </div>
 
         {/* Supplier Info Card */}
@@ -884,13 +908,53 @@ export default function SupplierDetailPage() {
             </p>
             <p
               className={`text-lg font-black ${
-                outstanding > 0 ? "text-amber-400" : outstanding < 0 ? "text-red-400" : "text-app-2"
+                outstanding > 0
+                  ? "text-amber-400"
+                  : outstanding < 0
+                    ? "text-red-400"
+                    : unpricedPOs.length > 0
+                      ? "text-amber-400"
+                      : "text-app-2"
               }`}
             >
-              {fmtCurrency(outstanding)}
+              {outstanding === 0 && unpricedPOs.length > 0 ? "Unpriced" : fmtCurrency(outstanding)}
             </p>
+            {outstanding === 0 && unpricedPOs.length > 0 && (
+              <p className="mt-0.5 text-[9px] font-bold text-amber-400/80">
+                Due pending — price missing
+              </p>
+            )}
           </div>
         </div>
+
+        {unpricedPOs.length > 0 && (
+          <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={16} className="text-amber-400 flex-shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-black text-amber-400">
+                  {unpricedPOs.length} received PO{unpricedPOs.length === 1 ? "" : "s"} without
+                  purchase price
+                </p>
+                <p className="text-xs text-amber-200/80 mt-1">
+                  Inka amount supplier due me post nahi hua. PO kholo, invoice price enter karo —
+                  due turant update ho jayega.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {unpricedPOs.map((p) => (
+                    <Link
+                      key={p.id}
+                      href={`/inventory/purchase-orders/${p.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-black text-amber-300 hover:bg-amber-500/20 transition"
+                    >
+                      <FileSignature size={11} /> {p.po_code} — enter price
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Recommended Orders */}
         <div className="bg-panel border border-app rounded-2xl overflow-hidden">
@@ -1139,7 +1203,17 @@ export default function SupplierDetailPage() {
                               </td>
                               <td className="px-4 py-3.5 text-center text-muted">{items.length}</td>
                               <td className="px-4 py-3.5 text-right font-bold text-app-2">
-                                {fmtCurrency(po.total_amount || 0)}
+                                {(po.status === "received" || po.status === "partially_received") &&
+                                (po.total_amount || 0) <= 0 ? (
+                                  <span
+                                    title="Purchase price missing — supplier due not posted"
+                                    className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-400"
+                                  >
+                                    Unpriced
+                                  </span>
+                                ) : (
+                                  fmtCurrency(po.total_amount || 0)
+                                )}
                               </td>
                               <td className="px-4 py-3.5 text-center">
                                 <span
@@ -1261,7 +1335,12 @@ export default function SupplierDetailPage() {
                             <div className="text-xs text-muted mt-1">
                               {items.length} item{items.length === 1 ? "" : "s"} ·{" "}
                               <span className="font-bold text-app-2">
-                                {fmtCurrency(po.total_amount || 0)}
+                                {(po.status === "received" || po.status === "partially_received") &&
+                                (po.total_amount || 0) <= 0 ? (
+                                  <span className="text-amber-400">Unpriced</span>
+                                ) : (
+                                  fmtCurrency(po.total_amount || 0)
+                                )}
                               </span>
                             </div>
                           </div>
@@ -1340,10 +1419,14 @@ export default function SupplierDetailPage() {
                     ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
                     : outstanding < 0
                       ? "bg-red-500/10 text-red-400 border border-red-500/20"
-                      : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                      : unpricedPOs.length > 0
+                        ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                        : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                 }`}
               >
-                Due: {fmtCurrency(outstanding)}
+                {outstanding === 0 && unpricedPOs.length > 0
+                  ? "Due pending — unpriced PO"
+                  : `Due: ${fmtCurrency(outstanding)}`}
               </span>
             </div>
             <button
@@ -1537,28 +1620,42 @@ export default function SupplierDetailPage() {
                 className={`rounded-xl border p-3 flex items-center gap-3 ${
                   outstanding > 0
                     ? "bg-red-500/8 border-red-500/20"
-                    : "bg-emerald-500/8 border-emerald-500/20"
+                    : outstanding === 0 && unpricedPOs.length > 0
+                      ? "bg-amber-500/8 border-amber-500/20"
+                      : "bg-emerald-500/8 border-emerald-500/20"
                 }`}
               >
                 <div
                   className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
                     outstanding > 0
                       ? "bg-red-500/15 text-red-400"
-                      : "bg-emerald-500/15 text-emerald-400"
+                      : outstanding === 0 && unpricedPOs.length > 0
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "bg-emerald-500/15 text-emerald-400"
                   }`}
                 >
                   <Wallet size={16} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-black uppercase tracking-wider text-muted">
-                    {outstanding > 0 ? "Outstanding (Due)" : "No Due / Cleared"}
+                    {outstanding > 0
+                      ? "Outstanding (Due)"
+                      : outstanding === 0 && unpricedPOs.length > 0
+                        ? "Unpriced PO — due pending"
+                        : "No Due / Cleared"}
                   </p>
                   <p
                     className={`text-lg font-black mt-0.5 ${
-                      outstanding > 0 ? "text-red-400" : "text-emerald-400"
+                      outstanding > 0
+                        ? "text-red-400"
+                        : outstanding === 0 && unpricedPOs.length > 0
+                          ? "text-amber-400"
+                          : "text-emerald-400"
                     }`}
                   >
-                    {fmtCurrency(outstanding)}
+                    {outstanding === 0 && unpricedPOs.length > 0
+                      ? "Price missing"
+                      : fmtCurrency(outstanding)}
                   </p>
                 </div>
                 {outstanding > 0 && (

@@ -8,7 +8,8 @@ import PageLoader from "@/components/PageLoader";
 import { WaPreviewModalLazy as WaPreviewModal } from "@/components/WaPreviewModalLazy";
 import { supabase } from "@/lib/supabase";
 import { logActivity } from "@/lib/activity";
-import { todayIST } from "@/lib/dateUtils";
+import { correctReceivedPoPricing } from "@/lib/poPricing";
+import { updatePoFreightPayer, type FreightPayer } from "@/lib/poFreight";
 import { toast } from "@/lib/toast";
 import {
   ArrowLeft,
@@ -41,6 +42,7 @@ type PODetail = {
   notes: string | null;
   total_amount: number;
   expenses: number;
+  freight_paid_by?: FreightPayer | null;
   received_date: string | null;
   date_created: string;
 };
@@ -120,6 +122,16 @@ export default function PurchaseOrderDetailPage() {
     Record<number, { unit_cost: number; sell_price: number }>
   >({});
   const [receiveExpenses, setReceiveExpenses] = useState(0);
+  const [receiveFreightPayer, setReceiveFreightPayer] = useState<FreightPayer>("us");
+  const [allowUnpriced, setAllowUnpriced] = useState(false);
+
+  // Received PO price correction
+  const [showCorrectPrice, setShowCorrectPrice] = useState(false);
+  const [correctCosts, setCorrectCosts] = useState<Record<number, number>>({});
+  const [correctExpenses, setCorrectExpenses] = useState(0);
+  const [correctFreightPayer, setCorrectFreightPayer] = useState<FreightPayer>("us");
+  const [correctBusy, setCorrectBusy] = useState(false);
+  const [correctErr, setCorrectErr] = useState<string | null>(null);
 
   const fetchPO = useCallback(async () => {
     if (!id || isNaN(id)) {
@@ -128,9 +140,8 @@ export default function PurchaseOrderDetailPage() {
     }
     const poRes = await supabase
       .from("purchase_orders")
-      .select(
-        "id, po_code, supplier_id, contact_person_id, status, expected_date, notes, total_amount, expenses, received_date, date_created"
-      )
+      // `*` intentional: freight_paid_by purane DB par missing ho to bhi safe.
+      .select("*")
       .eq("id", id)
       .maybeSingle();
     const header = (poRes.data || null) as PODetail | null;
@@ -241,17 +252,24 @@ export default function PurchaseOrderDetailPage() {
       setReceiveQtys(qtys);
       setReceiveCosts({});
       setReceiveExpenses(0);
+      setReceiveFreightPayer(po?.freight_paid_by === "supplier" ? "supplier" : "us");
+      setAllowUnpriced(false);
     }
-  }, [showReceive, items]);
+  }, [showReceive, items, po?.freight_paid_by]);
 
   const updateStatus = async (status: POStatus) => {
     if (!po) return;
+    if (status === "received") {
+      toast.error(
+        "Status se 'received' mat karo — Receive flow use karo (price capture ke saath)."
+      );
+      return;
+    }
     const label = status === "cancelled" ? "Cancel" : `Mark as "${status}"`;
     if (!confirm(`${label} PO ${po.po_code}?`)) return;
     setActing(true);
     try {
       const payload: Record<string, unknown> = { status };
-      if (status === "received") payload.received_date = todayIST();
       const { error } = await supabase.from("purchase_orders").update(payload).eq("id", po.id);
       if (error) throw error;
       await logActivity("PO Status Updated", "Inventory", po.id, `PO: ${po.po_code} → ${status}`);
@@ -295,6 +313,11 @@ export default function PurchaseOrderDetailPage() {
         })
         .filter((l) => l.qty > 0);
       if (lines.length === 0) throw new Error("Enter a quantity for at least one item");
+      if (!allowUnpriced && lines.some((l) => l.unit_cost <= 0)) {
+        throw new Error(
+          "Har received line ka purchase price > 0 required hai. Price nahi hai to 'Unpriced' confirm karo."
+        );
+      }
 
       const { error } = await supabase.rpc("receive_po_receipt", {
         p_po_id: po.id,
@@ -302,11 +325,19 @@ export default function PurchaseOrderDetailPage() {
         p_expenses: receiveExpenses || 0,
       });
       if (error) throw new Error(error.message);
+
+      const freight = await updatePoFreightPayer(po.id, receiveFreightPayer);
+      if (!freight.ok) {
+        toast.warning(
+          "PO receive ho gaya, par freight payer save nahi hua. Migration 20261204 apply karo."
+        );
+      }
+
       await logActivity(
         "PO Received",
         "Inventory",
         po.id,
-        `PO: ${po.po_code} | ${lines.length} line(s) received`
+        `PO: ${po.po_code} | ${lines.length} line(s) received | freight by ${receiveFreightPayer}`
       );
       setShowReceive(false);
       fetchPO();
@@ -356,6 +387,55 @@ export default function PurchaseOrderDetailPage() {
     po.status === "pending" || po.status === "ordered" || po.status === "partially_received";
   const canDelete = po.status === "pending";
 
+  const receivedItems = items.filter((i) => (i.qty_received || 0) > 0);
+  const canCorrectPrice =
+    (po.status === "received" || po.status === "partially_received") && receivedItems.length > 0;
+  const correctTotal = receivedItems.reduce(
+    (s, i) => s + (i.qty_received || 0) * (correctCosts[i.id] || 0),
+    0
+  );
+  const correctMissing = receivedItems.filter((i) => (correctCosts[i.id] || 0) <= 0);
+
+  const openCorrectPrice = () => {
+    setCorrectCosts(Object.fromEntries(receivedItems.map((i) => [i.id, Number(i.unit_cost) || 0])));
+    setCorrectExpenses(Number(po.expenses) || 0);
+    setCorrectFreightPayer(po.freight_paid_by === "supplier" ? "supplier" : "us");
+    setCorrectErr(null);
+    setShowCorrectPrice(true);
+  };
+
+  const submitCorrectPrice = async () => {
+    if (correctMissing.length > 0) {
+      setCorrectErr(
+        `Purchase price required: ${correctMissing.map((i) => i.product_name).join(", ")}`
+      );
+      return;
+    }
+    setCorrectBusy(true);
+    setCorrectErr(null);
+    try {
+      const result = await correctReceivedPoPricing({
+        poId: po.id,
+        poCode: po.po_code,
+        lines: receivedItems.map((i) => ({
+          itemId: i.id,
+          productId: i.product_id,
+          qtyReceived: i.qty_received,
+          unitCost: correctCosts[i.id] || 0,
+        })),
+        expenses: correctExpenses,
+        freightPaidBy: correctFreightPayer,
+      });
+      if (result.freightWarning) toast.warning(result.freightWarning);
+      setShowCorrectPrice(false);
+      await fetchPO();
+    } catch (err) {
+      setCorrectErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCorrectBusy(false);
+    }
+  };
+
   const openWhatsApp = () => {
     if (!po) return;
     const itemsList = items
@@ -402,6 +482,14 @@ export default function PurchaseOrderDetailPage() {
   const receiveCost = (pid: number) => receiveCosts[pid]?.unit_cost || 0;
   const receiveSell = (pid: number) => receiveCosts[pid]?.sell_price || 0;
   const expensePerUnit = receiveTotalQty > 0 ? receiveExpenses / receiveTotalQty : 0;
+  const receiveLines = items.filter((i) => (receiveQtys[i.product_id] || 0) > 0);
+  const missingPriceLines = receiveLines.filter((i) => receiveCost(i.product_id) <= 0);
+  const dueImpact =
+    receiveLines.reduce(
+      (s, i) => s + (receiveQtys[i.product_id] || 0) * receiveCost(i.product_id),
+      0
+    ) + (receiveFreightPayer === "supplier" ? receiveExpenses || 0 : 0);
+  const blockReceive = receiveTotalQty > 0 && missingPriceLines.length > 0 && !allowUnpriced;
 
   return (
     <AdminPage title={po.po_code} subtitle="Purchase Order">
@@ -503,6 +591,29 @@ export default function PurchaseOrderDetailPage() {
           </div>
         </div>
 
+        {(po.status === "received" || po.status === "partially_received") &&
+          po.total_amount <= 0 && (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
+              <Pencil size={15} className="mt-0.5 flex-shrink-0 text-amber-400" />
+              <div className="flex-1">
+                <p className="text-sm font-black text-amber-400">
+                  Unpriced PO — supplier due me amount post nahi hua
+                </p>
+                <p className="mt-1 text-xs text-amber-200/80">
+                  Invoice/purchase price enter karo. Total, stock cost aur supplier due ek saath
+                  update ho jayenge.
+                </p>
+              </div>
+              <button
+                onClick={openCorrectPrice}
+                disabled={acting}
+                className="flex-shrink-0 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
+              >
+                Enter Price
+              </button>
+            </div>
+          )}
+
         {/* ── ACTION BAR ── */}
         <div className="bg-panel border border-app rounded-2xl p-4 flex items-center gap-2 flex-wrap">
           {canMarkOrdered && (
@@ -521,6 +632,15 @@ export default function PurchaseOrderDetailPage() {
               className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50"
             >
               <ArrowRight size={13} /> Receive ({outstanding} pending)
+            </button>
+          )}
+          {canCorrectPrice && (
+            <button
+              onClick={openCorrectPrice}
+              disabled={acting}
+              className="flex items-center gap-1.5 px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50"
+            >
+              <Pencil size={13} /> {po.total_amount > 0 ? "Correct Pricing" : "Enter Invoice Price"}
             </button>
           )}
           {canEdit && (
@@ -625,9 +745,15 @@ export default function PurchaseOrderDetailPage() {
                   Total Amount
                 </p>
                 <p className="text-sm font-bold text-muted italic">
-                  {po.total_amount > 0
-                    ? `₹${po.total_amount.toLocaleString("en-IN")}`
-                    : "As per supplier invoice"}
+                  {po.total_amount > 0 ? (
+                    `₹${po.total_amount.toLocaleString("en-IN")}`
+                  ) : po.status === "received" || po.status === "partially_received" ? (
+                    <span className="not-italic font-black text-amber-400">
+                      Unpriced — due not posted
+                    </span>
+                  ) : (
+                    "As per supplier invoice"
+                  )}
                 </p>
               </div>
             </div>
@@ -642,6 +768,10 @@ export default function PurchaseOrderDetailPage() {
                   </p>
                   <p className="text-sm font-bold text-rose-400">
                     ₹{(po.expenses || 0).toLocaleString("en-IN")}
+                    <span className="ml-1 text-[10px] font-bold text-muted-2">
+                      ·{" "}
+                      {po.freight_paid_by === "supplier" ? "Supplier paid (due me)" : "Paid by us"}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -766,7 +896,7 @@ export default function PurchaseOrderDetailPage() {
 
             <div className="px-5 py-4 space-y-3 overflow-y-auto">
               {/* Expenses */}
-              <div className="bg-panel-2 border border-app rounded-xl p-3">
+              <div className="bg-panel-2 border border-app rounded-xl p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-bold text-app-2">Total PO Expenses</div>
@@ -786,6 +916,40 @@ export default function PurchaseOrderDetailPage() {
                       className="w-28 px-3 py-2 bg-panel border border-app text-app-2 rounded-lg outline-none focus:border-emerald-500/60 text-sm text-right"
                     />
                   </div>
+                </div>
+                <div>
+                  <p className="mb-1 text-[9px] font-extrabold uppercase tracking-widest text-muted-2">
+                    Freight kisne pay kiya?
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setReceiveFreightPayer("us")}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                        receiveFreightPayer === "us"
+                          ? "border-sky-500/30 bg-sky-500/15 text-sky-400"
+                          : "border-app bg-panel text-muted hover:text-app-2"
+                      }`}
+                    >
+                      Humne direct pay kiya
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReceiveFreightPayer("supplier")}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                        receiveFreightPayer === "supplier"
+                          ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
+                          : "border-app bg-panel text-muted hover:text-app-2"
+                      }`}
+                    >
+                      Supplier ne pay kiya — due me add
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] text-muted-2">
+                    {receiveFreightPayer === "supplier"
+                      ? "Freight amount supplier ke khate me payable add hoga."
+                      : "Freight stock cost me add hoga, par supplier due nahi badhega."}
+                  </p>
                 </div>
               </div>
 
@@ -900,6 +1064,29 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                 );
               })}
+
+              {missingPriceLines.length > 0 && (
+                <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3">
+                  <p className="text-xs font-black text-amber-400">
+                    Purchase price missing:{" "}
+                    {missingPriceLines.map((i) => i.product_name).join(", ")}
+                  </p>
+                  <p className="mt-1 text-[10px] text-amber-200/80">
+                    Price ke bina receive karoge to supplier due ₹0 rahega.
+                  </p>
+                  <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] font-bold text-amber-300">
+                    <input
+                      type="checkbox"
+                      checked={allowUnpriced}
+                      onChange={(e) => setAllowUnpriced(e.target.checked)}
+                      className="mt-0.5 accent-amber-500"
+                    />
+                    <span>
+                      Price abhi nahi hai — Unpriced ke roop me save karo (baad me correct karna)
+                    </span>
+                  </label>
+                </div>
+              )}
             </div>
 
             <div className="px-5 py-4 border-t border-app flex items-center gap-3">
@@ -908,6 +1095,15 @@ export default function PurchaseOrderDetailPage() {
                   Receiving
                 </span>
                 <span className="text-xl font-black text-emerald-400">{receiveTotalQty} units</span>
+                <span className="mt-1 block text-[10px] font-bold text-amber-400">
+                  {missingPriceLines.length > 0
+                    ? allowUnpriced
+                      ? "Missing-price lines supplier due me add nahi honge"
+                      : "Enter price to post supplier due"
+                    : `Supplier due +₹${dueImpact.toLocaleString("en-IN", {
+                        maximumFractionDigits: 2,
+                      })}`}
+                </span>
               </div>
               <button
                 onClick={() => setShowReceive(false)}
@@ -918,7 +1114,7 @@ export default function PurchaseOrderDetailPage() {
               </button>
               <button
                 onClick={submitReceive}
-                disabled={acting || receiveTotalQty <= 0}
+                disabled={acting || receiveTotalQty <= 0 || blockReceive}
                 className="flex items-center gap-2 px-6 py-3 rounded-xl font-extrabold text-sm transition-all active:scale-[0.98] disabled:opacity-60 shadow-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20"
               >
                 {acting ? (
@@ -928,6 +1124,190 @@ export default function PurchaseOrderDetailPage() {
                 ) : (
                   <>
                     <CheckCircle2 size={16} /> Confirm Receive
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══════════════ CORRECT RECEIVED PO PRICING ═══════════════ */}
+      {showCorrectPrice && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => !correctBusy && setShowCorrectPrice(false)}
+          />
+          <div className="relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl shadow-black/50">
+            <div className="h-0.5 w-full bg-gradient-to-r from-amber-500 to-orange-600" />
+            <div className="flex items-center justify-between border-b border-app px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10">
+                  <Pencil size={16} className="text-amber-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold leading-none text-white">
+                    Correct Invoice Pricing
+                  </h3>
+                  <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-2">
+                    {po.po_code} · received qty locked
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowCorrectPrice(false)}
+                disabled={correctBusy}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-app bg-panel-2 text-muted transition-all hover:bg-white/5 hover:text-app-2"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-3 overflow-y-auto px-5 py-4">
+              {correctErr && (
+                <div className="rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-400">
+                  {correctErr}
+                </div>
+              )}
+
+              {receivedItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-app bg-panel-2 p-3"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-app-2">{item.product_name}</div>
+                    <div className="mt-0.5 text-[10px] text-muted-2">
+                      Received:{" "}
+                      <span className="font-bold text-emerald-400">{item.qty_received}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-sm font-bold text-muted">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={correctCosts[item.id] || ""}
+                      onChange={(e) =>
+                        setCorrectCosts((c) => ({
+                          ...c,
+                          [item.id]: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      placeholder="Purchase price"
+                      className="w-32 rounded-lg border border-app bg-panel px-3 py-2 text-right text-sm text-app-2 outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                </div>
+              ))}
+
+              <div className="rounded-xl border border-app bg-panel-2 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold text-app-2">PO Expenses</div>
+                    <div className="text-[10px] text-muted-2">
+                      Freight/handling — stock cost me add hota hai
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-sm font-bold text-muted">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={correctExpenses || ""}
+                      onChange={(e) => setCorrectExpenses(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="0"
+                      className="w-28 rounded-lg border border-app bg-panel px-3 py-2 text-right text-sm text-app-2 outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-1 text-[9px] font-extrabold uppercase tracking-widest text-muted-2">
+                    Freight kisne pay kiya?
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCorrectFreightPayer("us")}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                        correctFreightPayer === "us"
+                          ? "border-sky-500/30 bg-sky-500/15 text-sky-400"
+                          : "border-app bg-panel text-muted hover:text-app-2"
+                      }`}
+                    >
+                      Humne direct pay kiya
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCorrectFreightPayer("supplier")}
+                      className={`rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                        correctFreightPayer === "supplier"
+                          ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
+                          : "border-app bg-panel text-muted hover:text-app-2"
+                      }`}
+                    >
+                      Supplier ne pay kiya — due me add
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] text-muted-2">
+                    {correctFreightPayer === "supplier"
+                      ? "Freight amount supplier khata due me add hoga."
+                      : "Freight stock cost me add hoga, supplier due nahi badhega."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-emerald-300">PO goods total</span>
+                  <span className="text-base font-black text-emerald-400">
+                    ₹{correctTotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[11px]">
+                  <span className="text-emerald-200/80">Supplier khata due become</span>
+                  <span className="font-black text-amber-300">
+                    ₹
+                    {(
+                      correctTotal + (correctFreightPayer === "supplier" ? correctExpenses : 0)
+                    ).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] text-emerald-200/70">
+                  Save par PO total, stock purchase cost aur product cost price update honge.
+                </p>
+              </div>
+
+              {correctMissing.length > 0 && (
+                <p className="text-[11px] font-bold text-amber-400">
+                  Price required: {correctMissing.map((i) => i.product_name).join(", ")}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-app px-5 py-4">
+              <button
+                onClick={() => setShowCorrectPrice(false)}
+                disabled={correctBusy}
+                className="rounded-xl border border-app bg-panel-2 px-5 py-3 text-sm font-bold text-muted transition-all hover:bg-white/5 hover:text-app-2"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitCorrectPrice}
+                disabled={correctBusy || correctMissing.length > 0}
+                className="flex items-center gap-2 rounded-xl bg-amber-600 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-amber-500/20 transition-all hover:bg-amber-500 active:scale-[0.98] disabled:opacity-60"
+              >
+                {correctBusy ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={16} /> Save Price
                   </>
                 )}
               </button>
