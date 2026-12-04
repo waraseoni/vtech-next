@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.94.0](https://github.com/waraseoni/vtech-next/compare/v1.93.1...v1.94.0) (2026-12-04)
+
+### Features
+
+* **suppliers:** add manual custom GST rate to ledger print ([bf1208f](https://github.com/waraseoni/vtech-next/commit/bf1208f4db9b92f3252be879e579f61f4dc02ea7))
+
 ## [1.93.1](https://github.com/waraseoni/vtech-next/compare/v1.93.0...v1.93.1) (2026-12-04)
 
 ### Bug Fixes
