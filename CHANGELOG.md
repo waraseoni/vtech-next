@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.93.0](https://github.com/waraseoni/vtech-next/compare/v1.92.1...v1.93.0) (2026-12-04)
+
+### Features
+
+* **suppliers:** add khata ledger, PO freight payer and due correction flow ([b75ba24](https://github.com/waraseoni/vtech-next/commit/b75ba24a147c21256a669de87d27a2d3e2739cbd))
+
 ## [1.92.1](https://github.com/waraseoni/vtech-next/compare/v1.92.0...v1.92.1) (2026-12-03)
 
 ### Bug Fixes
