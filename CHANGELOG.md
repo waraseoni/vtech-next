@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [1.93.1](https://github.com/waraseoni/vtech-next/compare/v1.93.0...v1.93.1) (2026-12-04)
+
+### Bug Fixes
+
+* **expenses:** reopen recurring bill when linked expense is deleted ([777552e](https://github.com/waraseoni/vtech-next/commit/777552ed37326fdc99ee995a674363867a66eb3d))
+* **suppliers:** ledger print layout, GST defaults and light-theme colors ([968d56b](https://github.com/waraseoni/vtech-next/commit/968d56bb10528184288863f842a6225c372b9676))
+
 ## [1.93.0](https://github.com/waraseoni/vtech-next/compare/v1.92.1...v1.93.0) (2026-12-04)
 
 ### Features
