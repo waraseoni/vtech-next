@@ -158,7 +158,7 @@ $$;
 
 drop trigger if exists expense_list_sync_bill_delete on public.expense_list;
 create trigger expense_list_sync_bill_delete
-  after delete on public.expense_list
+  before delete on public.expense_list
   for each row execute function public.sync_expense_bill_from_expense();
 
 drop trigger if exists expense_list_sync_bill_update on public.expense_list;

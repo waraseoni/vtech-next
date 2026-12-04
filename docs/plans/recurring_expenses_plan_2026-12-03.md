@@ -190,11 +190,26 @@ nahi hua. Test DB apply/smoke abhi bhi owner/dev ka kaam hai.
 ## Remaining (owner-gated)
 
 1. Test DB par `20261203_recurring_expenses.sql` + `20261204_recurring_expense_link.sql`
-   apply + smoke (live untouched): template create, bill generation, mark-paid,
-   skip, close/reopen, reminder, **Shop expense → link pending bill → no double P&L**.
+   + `20261205_recurring_expense_delete_trigger_fix.sql` apply + smoke (live
+   untouched): template create, bill generation, mark-paid, skip, close/reopen,
+   reminder, **Shop expense → link pending bill → no double P&L**.
 2. Deploy par `CRON_SECRET` set karo; push ke liye existing VAPID keys.
 3. Owner approval ke baad commit/push (recurring work uncommitted hai).
 4. Fixed vs ad-hoc split report follow-up.
+
+## 4 Dec 2026 test-DB smoke finding (fixed)
+
+Read-only + DB-level smoke `.env.local.test` par chalaya (live untouched, no live
+writes). Tables/RPC present the. Ek real bug mila:
+
+- **Bug:** `expense_list` delete trigger `AFTER DELETE` tha, par
+  `expense_bill_list.expense_id` FK `ON DELETE SET NULL` pehle `expense_id` null
+  kar deta tha. Trigger ka `WHERE expense_id = old.id` match nahi hota tha, isliye
+  bill `paid` + `expense_id NULL` (inconsistent) reh jata tha.
+- **Fix:** trigger `BEFORE DELETE` kiya (trigger bill clear karta hai; FK ko phir
+  match nahi milta). Patch migration
+  `20261205_recurring_expense_delete_trigger_fix.sql` add ki, 20261203 + full schema
+  mirror bhi update kiye. Test DB par ye patch SQL bhi run karna hoga.
 
 **Behaviour note:** Closed month me naya bill nahi banta aur uske bills
 pay/skip/reopen nahi ho sakte; pehle admin month reopen kare.
