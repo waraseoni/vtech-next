@@ -425,5 +425,6 @@ describe("AI supplier due awareness", () => {
     expect(prompt).toContain("/suppliers/{id}/ledger-print");
     expect(prompt).toContain("GST ya Non-GST");
     expect(prompt).toContain("product HSN");
+    expect(prompt).toContain("Custom manual rate 0–100%");
   });
 });

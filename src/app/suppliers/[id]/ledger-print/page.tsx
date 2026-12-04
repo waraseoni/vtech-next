@@ -124,7 +124,18 @@ const TYPE_META: Record<SupplierLedgerEntryType, { label: string; bg: string; co
   payment: { label: "Payment", bg: "#dcfce7", color: "#15803d" },
 };
 
-const GST_RATES = [0, 5, 12, 18];
+const GST_PRESETS = [0, 5, 12, 18];
+const GST_RATE_MIN = 0;
+const GST_RATE_MAX = 100;
+const GST_RATE_DEFAULT = 18;
+
+function parseGstRate(raw: string | null): number {
+  if (raw == null || raw.trim() === "") return GST_RATE_DEFAULT;
+  const rate = Number(raw);
+  return Number.isFinite(rate) && rate >= GST_RATE_MIN && rate <= GST_RATE_MAX
+    ? round2(rate)
+    : GST_RATE_DEFAULT;
+}
 
 const muted = { color: "#6b7280" } as const;
 const tiny = { fontSize: 10, lineHeight: 1.45 } as const;
@@ -153,13 +164,12 @@ export default function SupplierLedgerPrintPage() {
   const [gstMode, setGstMode] = useState<"gst" | "non_gst">(() =>
     searchParams.get("gst") === "gst" ? "gst" : "non_gst"
   );
-  const [gstRate, setGstRate] = useState(() => {
-    const raw = searchParams.get("gstRate");
-    // Param missing ho to Number(null) = 0 hota hai — usse default 18% ka
-    // GST summary galti se 0% dikhata tha. Sirf valid explicit rate lo.
-    const r = raw == null ? NaN : Number(raw);
-    return GST_RATES.includes(r) ? r : 18;
-  });
+  const urlGstRate = parseGstRate(searchParams.get("gstRate"));
+  const [gstRate, setGstRate] = useState(urlGstRate);
+  const [gstRateText, setGstRateText] = useState(String(urlGstRate));
+  const [gstRateIsPreset, setGstRateIsPreset] = useState(
+    () => GST_PRESETS.includes(urlGstRate) // 0/5/12/18 se bahar = Custom
+  );
   const [filterOpen, setFilterOpen] = useState(true);
 
   const { data, isPending, isFetching, refetch } = useQuery({
@@ -268,8 +278,16 @@ export default function SupplierLedgerPrintPage() {
     if (maxAmount) q.set("max", maxAmount);
     if (onlyUnpriced) q.set("unpriced", "1");
     if (gstMode === "gst") {
+      const parsed = gstRateText.trim() === "" ? NaN : Number(gstRateText);
+      if (!Number.isFinite(parsed) || parsed < GST_RATE_MIN || parsed > GST_RATE_MAX) {
+        toast.error(`GST rate ${GST_RATE_MIN}% se ${GST_RATE_MAX}% ke beech hona chahiye!`);
+        return;
+      }
+      const finalRate = round2(parsed);
+      setGstRate(finalRate);
+      setGstRateText(String(finalRate));
       q.set("gst", "gst");
-      q.set("gstRate", String(gstRate));
+      q.set("gstRate", String(finalRate));
     }
     const qs = q.toString();
     router.replace(`/suppliers/${id}/ledger-print${qs ? `?${qs}` : ""}`, { scroll: false });
@@ -287,7 +305,9 @@ export default function SupplierLedgerPrintPage() {
     setMaxAmount("");
     setOnlyUnpriced(false);
     setGstMode("non_gst");
-    setGstRate(18);
+    setGstRate(GST_RATE_DEFAULT);
+    setGstRateText(String(GST_RATE_DEFAULT));
+    setGstRateIsPreset(true);
     router.replace(`/suppliers/${id}/ledger-print`, { scroll: false });
     setFilterOpen(false);
   };
@@ -652,28 +672,79 @@ ${el.innerHTML}
                       GST
                     </button>
                     {gstMode === "gst" && (
-                      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <label
+                        style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+                      >
                         <span className="text-muted" style={{ fontSize: 11 }}>
                           Rate
                         </span>
                         <select
-                          value={gstRate}
-                          onChange={(e) => setGstRate(Number(e.target.value))}
+                          value={gstRateIsPreset ? String(gstRate) : "custom"}
+                          onChange={(e) => {
+                            if (e.target.value === "custom") {
+                              setGstRateIsPreset(false);
+                              setGstRateText(String(gstRate));
+                              return;
+                            }
+                            const rate = Number(e.target.value);
+                            setGstRateIsPreset(true);
+                            setGstRate(rate);
+                            setGstRateText(String(rate));
+                          }}
                           className="theme-input"
                           style={{ padding: "5px 8px", borderRadius: 4, fontSize: 12 }}
                         >
-                          {GST_RATES.map((r) => (
+                          {GST_PRESETS.map((r) => (
                             <option key={r} value={r}>
                               {r}%
                             </option>
                           ))}
+                          <option value="custom">Custom…</option>
                         </select>
+                        {!gstRateIsPreset && (
+                          <>
+                            <input
+                              type="number"
+                              min={GST_RATE_MIN}
+                              max={GST_RATE_MAX}
+                              step={0.01}
+                              inputMode="decimal"
+                              value={gstRateText}
+                              onChange={(e) => {
+                                const text = e.target.value;
+                                setGstRateText(text);
+                                const rate = Number(text);
+                                if (
+                                  text.trim() !== "" &&
+                                  Number.isFinite(rate) &&
+                                  rate >= GST_RATE_MIN &&
+                                  rate <= GST_RATE_MAX
+                                ) {
+                                  setGstRate(round2(rate));
+                                }
+                              }}
+                              placeholder="e.g. 7.5"
+                              aria-label="Custom GST rate percent"
+                              className="theme-input"
+                              style={{
+                                width: 82,
+                                padding: "5px 8px",
+                                borderRadius: 4,
+                                fontSize: 12,
+                              }}
+                            />
+                            <span className="text-muted" style={{ fontSize: 11 }}>
+                              %
+                            </span>
+                          </>
+                        )}
                       </label>
                     )}
                   </div>
                   <p className="text-muted" style={{ fontSize: 10, marginTop: 8 }}>
-                    GST format mein firm/supplier GSTIN aur product HSN print hota hai. GST tax
-                    summary estimate hai — ledger due actual PO/payment amounts par based hai.
+                    GST format mein firm/supplier GSTIN aur product HSN print hota hai. Rate preset
+                    (0/5/12/18%) ya Custom me manual rate (0–100%) bhar sakte hain. GST tax summary
+                    estimate hai — ledger due actual PO/payment amounts par based hai.
                   </p>
                 </div>
               </div>
