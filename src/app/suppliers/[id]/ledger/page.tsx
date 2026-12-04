@@ -137,12 +137,7 @@ export default function SupplierLedgerPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(true);
 
-  const {
-    data,
-    isPending,
-    refetch,
-    isFetching,
-  } = useQuery({
+  const { data, isPending, refetch, isFetching } = useQuery({
     queryKey: ["supplier-ledger", id],
     queryFn: () => fetchSupplierLedgerData(supabase, id),
     staleTime: 30_000,
@@ -373,8 +368,8 @@ export default function SupplierLedgerPage() {
                     {summary.unpricedCount === 1 ? "hai" : "hain"} — due ₹0 dikh raha hai.
                   </p>
                   <p className="mt-0.5 text-amber-200/80">
-                    PO khol kar “Enter Invoice Price” se purchase price daalo, tab due sahi
-                    post hoga.{" "}
+                    PO khol kar “Enter Invoice Price” se purchase price daalo, tab due sahi post
+                    hoga.{" "}
                     <Link href={`/suppliers/${id}`} className="underline font-bold">
                       Supplier page
                     </Link>
@@ -611,7 +606,8 @@ export default function SupplierLedgerPage() {
 
               <div className="flex flex-wrap items-center justify-end gap-4 border-t border-app px-4 py-3 text-xs">
                 <span className="text-muted">
-                  Period debit: <b className="text-app-2">{inr(summary.purchases + summary.freight)}</b>
+                  Period debit:{" "}
+                  <b className="text-app-2">{inr(summary.purchases + summary.freight)}</b>
                 </span>
                 <span className="text-muted">
                   Period credit: <b className="text-emerald-400">{inr(summary.payments)}</b>
@@ -627,13 +623,12 @@ export default function SupplierLedgerPage() {
 
             <p className="text-[10px] text-muted-2 px-1">
               Supplier-paid freight due me add hota hai. Humne direct pay kiya freight sirf
-              information ke liye dikhta hai — balance par asar nahi. Cancelled PO history me
-              rehta hai par payable nahi.
+              information ke liye dikhta hai — balance par asar nahi. Cancelled PO history me rehta
+              hai par payable nahi.
             </p>
           </>
         )}
       </div>
-
     </AdminPage>
   );
 }
@@ -655,13 +650,7 @@ function Field({
   );
 }
 
-function QuickBtn({
-  children,
-  onClick,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-}) {
+function QuickBtn({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
     <button
       onClick={onClick}

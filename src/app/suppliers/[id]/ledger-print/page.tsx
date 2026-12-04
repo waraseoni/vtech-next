@@ -81,12 +81,7 @@ function lastMonthRange(): { from: string; to: string } {
   return { from: fmt(first), to: fmt(last) };
 }
 
-const ENTRY_TYPES: SupplierLedgerEntryType[] = [
-  "purchase",
-  "freight",
-  "direct_freight",
-  "payment",
-];
+const ENTRY_TYPES: SupplierLedgerEntryType[] = ["purchase", "freight", "direct_freight", "payment"];
 
 function parseTypes(raw: string | null): SupplierLedgerEntryType[] {
   if (!raw) return [];
@@ -122,10 +117,7 @@ const PO_STATUS_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-const TYPE_META: Record<
-  SupplierLedgerEntryType,
-  { label: string; bg: string; color: string }
-> = {
+const TYPE_META: Record<SupplierLedgerEntryType, { label: string; bg: string; color: string }> = {
   purchase: { label: "Purchase", bg: "#dbeafe", color: "#1d4ed8" },
   freight: { label: "Supplier freight", bg: "#fef3c7", color: "#b45309" },
   direct_freight: { label: "Freight by us", bg: "#e0f2fe", color: "#0369a1" },
@@ -157,9 +149,7 @@ export default function SupplierLedgerPrintPage() {
   const [search, setSearch] = useState(() => searchParams.get("search") || "");
   const [minAmount, setMinAmount] = useState(() => searchParams.get("min") || "");
   const [maxAmount, setMaxAmount] = useState(() => searchParams.get("max") || "");
-  const [onlyUnpriced, setOnlyUnpriced] = useState(
-    () => searchParams.get("unpriced") === "1"
-  );
+  const [onlyUnpriced, setOnlyUnpriced] = useState(() => searchParams.get("unpriced") === "1");
   const [gstMode, setGstMode] = useState<"gst" | "non_gst">(() =>
     searchParams.get("gst") === "gst" ? "gst" : "non_gst"
   );
@@ -210,14 +200,14 @@ export default function SupplierLedgerPrintPage() {
 
   const isFiltered = Boolean(
     from ||
-      to ||
-      types.length > 0 ||
-      (poStatus && poStatus !== "all") ||
-      (paymentMode && paymentMode !== "all") ||
-      search.trim() ||
-      minAmount ||
-      maxAmount ||
-      onlyUnpriced
+    to ||
+    types.length > 0 ||
+    (poStatus && poStatus !== "all") ||
+    (paymentMode && paymentMode !== "all") ||
+    search.trim() ||
+    minAmount ||
+    maxAmount ||
+    onlyUnpriced
   );
 
   const periodDebit = rows.reduce((s, e) => s + e.debit, 0);
@@ -317,7 +307,11 @@ export default function SupplierLedgerPrintPage() {
     if (!el) return;
 
     const cleanName = supplierName.replace(/[^a-zA-Z0-9]/g, "_");
-    const win = window.open("", `Supplier_Ledger_${cleanName}`, "width=980,height=760,scrollbars=yes");
+    const win = window.open(
+      "",
+      `Supplier_Ledger_${cleanName}`,
+      "width=980,height=760,scrollbars=yes"
+    );
     if (!win) {
       toast.warning("Popup blocked! Browser settings mein popup allow karo.");
       return;
@@ -488,10 +482,7 @@ ${el.innerHTML}
 
           {/* ── FILTERS ─────────────────────────────────────────────────── */}
           {filterOpen && (
-            <div
-              className="theme-panel-2"
-              style={{ marginTop: 12, padding: 14, borderRadius: 8 }}
-            >
+            <div className="theme-panel-2" style={{ marginTop: 12, padding: 14, borderRadius: 8 }}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Date range */}
                 <div>
@@ -990,10 +981,9 @@ ${el.innerHTML}
                   </div>
                 </div>
                 <div style={{ ...tiny, ...muted, marginTop: 6 }}>
-                  GST estimate: PO/invoice amount ko taxable value maan kar {gstRate}% lagaya
-                  gaya hai. Actual supplier tax invoice se verify karein. Ledger due/settlement
-                  actual PO/payment amounts par based hai — GST summary balance ko change nahi
-                  karta.
+                  GST estimate: PO/invoice amount ko taxable value maan kar {gstRate}% lagaya gaya
+                  hai. Actual supplier tax invoice se verify karein. Ledger due/settlement actual
+                  PO/payment amounts par based hai — GST summary balance ko change nahi karta.
                 </div>
               </div>
             )}
@@ -1040,20 +1030,14 @@ ${el.innerHTML}
                       <td style={td}>—</td>
                       <td style={td}>Balance brought forward</td>
                       <td style={td}>—</td>
-                      <td style={tdRight}>
-                        {summary.opening > 0 ? inr(summary.opening) : "—"}
-                      </td>
+                      <td style={tdRight}>{summary.opening > 0 ? inr(summary.opening) : "—"}</td>
                       <td style={tdRight}>
                         {summary.opening < 0 ? inr(Math.abs(summary.opening)) : "—"}
                       </td>
                       <td style={{ ...tdRight, fontWeight: 800 }}>
                         {inr(summary.opening)}
                         <span style={{ fontSize: 9, marginLeft: 2 }}>
-                          {summary.opening > 0.005
-                            ? "Dr"
-                            : summary.opening < -0.005
-                              ? "Cr"
-                              : ""}
+                          {summary.opening > 0.005 ? "Dr" : summary.opening < -0.005 ? "Cr" : ""}
                         </span>
                       </td>
                     </tr>
@@ -1061,7 +1045,10 @@ ${el.innerHTML}
 
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} style={{ ...td, textAlign: "center", padding: 24, color: "#6b7280" }}>
+                      <td
+                        colSpan={9}
+                        style={{ ...td, textAlign: "center", padding: 24, color: "#6b7280" }}
+                      >
                         <AlertTriangle
                           size={18}
                           style={{ verticalAlign: "middle", marginRight: 8, color: "#f59e0b" }}
@@ -1071,12 +1058,7 @@ ${el.innerHTML}
                     </tr>
                   ) : (
                     rows.map((entry, index) => (
-                      <LedgerRow
-                        key={entry.id}
-                        entry={entry}
-                        index={index + 1}
-                        gstMode={gstMode}
-                      />
+                      <LedgerRow key={entry.id} entry={entry} index={index + 1} gstMode={gstMode} />
                     ))
                   )}
                 </tbody>
@@ -1092,8 +1074,8 @@ ${el.innerHTML}
                   {periodInfo > 0.005 && (
                     <tr style={{ background: "#f8fafc" }}>
                       <td colSpan={9} style={{ ...td, fontSize: 10, color: "#64748b" }}>
-                        Info only (not in due): {inr(periodInfo)} — includes freight paid by us
-                        and cancelled PO amounts shown for history.
+                        Info only (not in due): {inr(periodInfo)} — includes freight paid by us and
+                        cancelled PO amounts shown for history.
                       </td>
                     </tr>
                   )}
@@ -1121,8 +1103,8 @@ ${el.innerHTML}
 
             <div style={{ ...tiny, ...muted, marginTop: 8 }}>
               Debit = supplier ko payable (purchase + supplier-paid freight). Credit = payment.
-              Cancelled PO history me rehta hai par balance impact 0. Freight paid by us due me
-              nahi — sirf information.
+              Cancelled PO history me rehta hai par balance impact 0. Freight paid by us due me nahi
+              — sirf information.
             </div>
 
             <div
@@ -1324,7 +1306,15 @@ function SupplierBalanceBox({
       }}
     >
       <div style={{ minWidth: 280, flex: "1 1 320px" }}>
-        <div style={{ ...tiny, ...muted, textTransform: "uppercase", letterSpacing: 0.6, fontWeight: 700 }}>
+        <div
+          style={{
+            ...tiny,
+            ...muted,
+            textTransform: "uppercase",
+            letterSpacing: 0.6,
+            fontWeight: 700,
+          }}
+        >
           Supplier / Account
         </div>
         <div style={{ fontSize: 18, fontWeight: 900, color: "#001f3f", marginTop: 2 }}>
@@ -1333,9 +1323,7 @@ function SupplierBalanceBox({
         {supplier.contact && (
           <div style={{ ...tiny, ...muted, marginTop: 2 }}>Phone: {supplier.contact}</div>
         )}
-        {supplier.email && (
-          <div style={{ ...tiny, ...muted }}>Email: {supplier.email}</div>
-        )}
+        {supplier.email && <div style={{ ...tiny, ...muted }}>Email: {supplier.email}</div>}
         {(supplier.address || supplier.city || supplier.state) && (
           <div style={{ ...tiny, ...muted }}>
             Address: {[supplier.address, supplier.city, supplier.state].filter(Boolean).join(", ")}
@@ -1354,7 +1342,12 @@ function SupplierBalanceBox({
         {(supplier.credit_limit != null || supplier.payment_terms) && (
           <div style={{ ...tiny, ...muted }}>
             Terms:{" "}
-            {[supplier.credit_limit != null ? `Credit limit ${inr(Number(supplier.credit_limit))}` : "", supplier.payment_terms || ""]
+            {[
+              supplier.credit_limit != null
+                ? `Credit limit ${inr(Number(supplier.credit_limit))}`
+                : "",
+              supplier.payment_terms || "",
+            ]
               .filter(Boolean)
               .join(" · ")}
           </div>
@@ -1544,8 +1537,7 @@ function LedgerRow({
                 <span>
                   {item.name}
                   {gstMode === "gst" && item.hsn ? ` · HSN ${item.hsn}` : ""} —{" "}
-                  {item.qtyReceived > 0 ? item.qtyReceived : item.qtyOrdered} ×{" "}
-                  {inr(item.unitCost)}
+                  {item.qtyReceived > 0 ? item.qtyReceived : item.qtyOrdered} × {inr(item.unitCost)}
                 </span>
                 <span style={{ fontWeight: 700, color: "#111827", whiteSpace: "nowrap" }}>
                   {inr(item.lineTotal)}
@@ -1568,10 +1560,22 @@ function LedgerRow({
           </div>
         )}
       </td>
-      <td style={{ ...tdRight, color: entry.debit > 0 ? "#b91c1c" : "#9ca3af", fontWeight: entry.debit > 0 ? 700 : 400 }}>
+      <td
+        style={{
+          ...tdRight,
+          color: entry.debit > 0 ? "#b91c1c" : "#9ca3af",
+          fontWeight: entry.debit > 0 ? 700 : 400,
+        }}
+      >
         {entry.debit > 0 ? inr(entry.debit) : "—"}
       </td>
-      <td style={{ ...tdRight, color: entry.credit > 0 ? "#15803d" : "#9ca3af", fontWeight: entry.credit > 0 ? 700 : 400 }}>
+      <td
+        style={{
+          ...tdRight,
+          color: entry.credit > 0 ? "#15803d" : "#9ca3af",
+          fontWeight: entry.credit > 0 ? 700 : 400,
+        }}
+      >
         {entry.credit > 0 ? inr(entry.credit) : "—"}
       </td>
       <td
