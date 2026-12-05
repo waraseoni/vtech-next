@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.95.1](https://github.com/waraseoni/vtech-next/compare/v1.95.0...v1.95.1) (2026-12-05)
+
+### Bug Fixes
+
+* **ts:** add service_name to tsData type in print-custom-service ([9e21d08](https://github.com/waraseoni/vtech-next/commit/9e21d08547bffb5cd1d13e7ee8b07b48be412750))
+
 ## [1.95.0](https://github.com/waraseoni/vtech-next/compare/v1.94.0...v1.95.0) (2026-12-05)
 
 ### Features
