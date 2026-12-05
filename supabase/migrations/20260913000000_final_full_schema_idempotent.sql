@@ -767,6 +767,13 @@ do $$ begin
   alter table public.direct_sale_items add column if not exists price numeric(15,2);
 exception when duplicate_column then null; end $$;
 
+-- Backfill product_name snapshot for legacy direct_sale_items rows (idempotent)
+update public.direct_sale_items dsi
+set product_name = pl.name
+from public.product_list pl
+where dsi.product_id = pl.id
+  and dsi.product_name is null;
+
 do $$ begin
   alter table public.direct_sales add column if not exists id integer;
   alter table public.direct_sales add column if not exists sale_code character varying(100);
