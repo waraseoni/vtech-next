@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [1.95.0](https://github.com/waraseoni/vtech-next/compare/v1.94.0...v1.95.0) (2026-12-05)
+
+### Features
+
+* **attendance:** improve monthly report views and live refresh ([3419a98](https://github.com/waraseoni/vtech-next/commit/3419a988fdf86420871e5e4333aad0a3fca09733))
+
+### Bug Fixes
+
+* snapshot-first product/service history (P1 & P2) ([ef68ba4](https://github.com/waraseoni/vtech-next/commit/ef68ba4dcaa6e4ea5545f748fb732af95357db83))
+
 ## [1.94.0](https://github.com/waraseoni/vtech-next/compare/v1.93.1...v1.94.0) (2026-12-04)
 
 ### Features
