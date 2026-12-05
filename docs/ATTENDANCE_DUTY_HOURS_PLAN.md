@@ -3,6 +3,7 @@
 > Status: **P1 ✅ · P2 ✅ · P3 ✅ (migration live 2026-10-02)
 > · §9 ✅ fixed + verified 2026-10-03 (Option C + auto-close + break input +
 > MTD totals + lazy batch close — committed `22581d3`, live verify 5/5 ALL PASS)**
+> · PC report views ✅ 2026-12-05 (All Staff overview + per-staff calendar toggle, click-only tooltip, future-locked, no h-scroll)
 > · Created: 2026-10-02
 > Scope: monthly report cell redesign, per-staff duty time with history,
 > auto-checkout, working-hours/OT calculation, path to hours-based salary.
@@ -391,3 +392,57 @@ Hemant ki row `effective_from = 2026-10-02` → 01 Oct ko purani duty apply hoti
 - Recent session rules: linter par sirf touched files (`eslint .` me unrelated
   root/.cjs/android errors); PowerShell se file content rewrite mat karo
   (UTF-8 corrupt) — edit/write tools hi use karo.
+
+---
+
+## PC report calendar view (2026-12-05)
+
+**Problem:** `?view=report` ka desktop heatmap 31 date columns ka table tha —
+PC par internal horizontal scroll (786px viewport par table 1166px), aur cell me
+sirf hours/status letter tha. User ko har date box me In Time + Out Time + us din
+ka working time chahiye tha, bina horizontal scroll.
+
+**Solution:** Desktop heatmap table replace ki — ab **do PC views + toggle**:
+
+- **All Staff (overview, default)** — responsive cards grid
+  (`md:grid-cols-2 xl:grid-cols-3`). 1280px+ par 3 cards ek row me, tablet
+  par 2; isse staff count badhne par bhi horizontal scroll nahi. Har card me
+  mini month heatmap, P/H/A, total hours + attendance rate. 8+ staff par
+  overview me naam-search input.
+- **Calendar (detail)** — per-staff 7-column calendar; har cell me date,
+  P/H/A badge, **In**, **Out**, **Work** (`fmtMins(workedMin)`), auto-checkout
+  par `*`, today blue circle, Sunday red date. 8 tak staff chips; usse zyada
+  par compact dropdown selector.
+- **Detail tooltip click-only** — hover par nahi khulta (flicker khatam);
+  click/tap par khulta hai aur bahar click / Esc / scroll / Close tak khula
+  rehta hai, isliye In/Out/Work/OT/Late padhne ka pura time milta hai.
+- **Future dates locked** — aaj se aage ki dates par role/click/tooltip/Edit
+  nahi; sirf current + past dates interactive hain. `openEditFromTip()` me
+  bhi double guard hai.
+- **Live checkout sync** — current month ka report `staleTime: 0` +
+  mount/focus/reconnect refetch + 30s poll karta hai. Isliye attendance page
+  se checkout/check-in karne ke baad calendar view bina manual reload ke
+  update ho jata hai (doosre tab/device se bhi max 30s me; tab focus par
+  turant).
+- Card ka **Calendar** button → us staff ka detail + URL me `staff=<id>`.
+- Toggle URL me persist: `?view=report&month=YYYY-MM&layout=overview|calendar`
+  (+ `staff=<id>` detail me). Month change/refresh/share par view bani rehti hai.
+- Mobile cards (`< md`) unchanged — wahi `StaffMonthCard` component reuse.
+- Purana 31-column heatmap table hata diya — uska internal scroll hi
+  "no horizontal scroll" requirement ke against tha.
+
+**Verified:** `month=2026-12` (present/half/upcoming), `2026-11` (past),
+`2027-01` (all upcoming); overview ↔ calendar toggle, card → detail, staff
+chips, click-only tooltip + Edit, future lock, current-month auto-refresh
+(focus/mount + 30s poll), month nav preserving layout/staff, direct deep
+links, light + dark theme. 794px par 2 columns, 1400px par 3 columns (iframe
+width test); dono views me
+`document.documentElement.scrollWidth === clientWidth` (786/786), zero
+`overflow-x` scrollers, zero `<table>` in report. Gates: typecheck, eslint,
+prettier, `MonthlyReport.test.tsx` 14/14 (overview toggle + PC calendar
+In/Out/Work contract + 8+ staff dropdown + click-only/future-lock tests),
+`DailyAttendance.test.tsx` 3/3.
+
+**File:** `src/app/attendance/components/MonthlyReport.tsx`.
+
+**Pending:** owner OK → commit/push.

@@ -120,20 +120,78 @@ describe("MonthlyReport compact cells + detail tooltip", () => {
     const absent = cell(/^3 Absent/);
     expect(absent).toHaveTextContent("3A");
 
-    // Upcoming (status 0) → sirf date, koi letter/hours nahi
-    const upcoming = cell(/^31 Upcoming/);
+    // Upcoming (status 0) → sirf date, koi letter/hours nahi; future locked.
+    const upcoming = within(mobileRoot()).getByLabelText(/^31 Upcoming/);
     expect(upcoming).toHaveTextContent("31");
     expect(upcoming).not.toHaveTextContent(/[PHA]$/);
+    expect(upcoming).not.toHaveAttribute("role", "button");
 
     // Naam ke sath duty time (desktop row + mobile card dono me render hote hain)
     expect(screen.getAllByText(/Duty 10:00 – 20:00/).length).toBeGreaterThan(0);
   });
 
-  it("hover se tooltip khulta hai — date, status, In, Out, Total", async () => {
+  it("All Staff overview me saare staff cards ek saath hain — toggle se calendar khulta hai", async () => {
+    renderReport("admin");
+
+    const overview = await screen.findByTestId("staff-overview");
+    expect(within(overview).getByText("Vikram Kumar")).toBeInTheDocument();
+    expect(overview.querySelector("table")).toBeNull();
+    // Default overview me detailed calendar render nahi hota.
+    expect(screen.queryByTestId("pc-calendar")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("layout-calendar"));
+    expect(await screen.findByTestId("pc-calendar")).toBeInTheDocument();
+    expect(screen.queryByTestId("staff-overview")).not.toBeInTheDocument();
+  });
+
+  it("PC calendar cell me In, Out aur Work time dikhte hain — table nahi (no h-scroll)", async () => {
+    renderReport("admin");
+
+    fireEvent.click(await screen.findByTestId("layout-calendar"));
+    const pc = await screen.findByTestId("pc-calendar");
+    const day1 = within(pc).getByRole("button", { name: /^1 Present/ });
+    expect(day1).toHaveTextContent("In");
+    expect(day1).toHaveTextContent("12:16 PM");
+    expect(day1).toHaveTextContent("Out");
+    expect(day1).toHaveTextContent("6:00 PM");
+    expect(day1).toHaveTextContent("Work");
+    expect(day1).toHaveTextContent("5h 44m");
+
+    // 31-column heatmap table hi horizontal scroll ka source tha — ab nahi.
+    expect(pc.querySelector("table")).toBeNull();
+  });
+
+  it("8+ staff par calendar me chips ki jagah compact dropdown aata hai", async () => {
+    for (let i = 0; i < 8; i++) {
+      db.tables.mechanic_list.push({
+        id: 100 + i,
+        firstname: `Staff${i}`,
+        lastname: "Test",
+        image_path: null,
+        status: 1,
+      });
+    }
+    try {
+      renderReport("admin");
+      fireEvent.click(await screen.findByTestId("layout-calendar"));
+      const pc = await screen.findByTestId("pc-calendar");
+      expect(within(pc).getByRole("combobox")).toBeInTheDocument();
+      // Chips render nahi hote — dropdown hi selector hai.
+      expect(within(pc).queryByRole("button", { name: /Vikram Kumar/ })).not.toBeInTheDocument();
+    } finally {
+      db.tables.mechanic_list.splice(1, 8);
+    }
+  });
+
+  it("click se tooltip khulta hai — date, status, In, Out, Total; hover se nahi", async () => {
     renderReport("admin");
 
     const present = await findCell(/^1 Present/);
+    // Hover sirf visual hai — tooltip open nahi hota (flicker fix).
     fireEvent.mouseOver(present);
+    expect(screen.queryByTestId("day-tip")).not.toBeInTheDocument();
+
+    fireEvent.click(present);
 
     const tip = screen.getByTestId("day-tip");
     expect(tip).toHaveTextContent(/01 Oct, 2026/);
@@ -144,12 +202,41 @@ describe("MonthlyReport compact cells + detail tooltip", () => {
     // Tooltip me Duty TIME (range) + lambai
     expect(tip).toHaveTextContent("10:00 – 20:00");
 
-    // mouse-leave = band (hover-tip unpinned hota hai)
-    fireEvent.mouseOut(present);
+    // Bahar click = band (click-only tooltip).
+    fireEvent.mouseDown(document.body);
     await waitFor(() => expect(screen.queryByTestId("day-tip")).not.toBeInTheDocument());
   });
 
-  it("click = pinned tooltip; admin ko Edit milta hai jo modal kholta hai", async () => {
+  it("future dates locked hain — na button, na tooltip, na edit", async () => {
+    renderReport("admin");
+    await findCell(/^1 Present/);
+
+    // Fake clock = 05 Oct; 6 Oct se aage future hai.
+    const future = within(mobileRoot()).getByLabelText(/^6 Upcoming/);
+    expect(future).not.toHaveAttribute("role", "button");
+    fireEvent.click(future);
+    expect(screen.queryByTestId("day-tip")).not.toBeInTheDocument();
+
+    // Detailed PC calendar me bhi future locked.
+    fireEvent.click(screen.getByTestId("layout-calendar"));
+    const pc = await screen.findByTestId("pc-calendar");
+    const futurePc = within(pc).getByLabelText(/^6 Upcoming/);
+    expect(futurePc).not.toHaveAttribute("role", "button");
+    fireEvent.click(futurePc);
+    expect(screen.queryByTestId("day-tip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("edit-modal")).not.toBeInTheDocument();
+  });
+
+  it("aaj ki date interactive hai — attendance na hone par bhi detail khulti hai", async () => {
+    renderReport("admin");
+
+    // Fake clock = 05 Oct (status 0/Upcoming, lekin current date hai).
+    const today = await findCell(/^5 Upcoming/);
+    fireEvent.click(today);
+    expect(screen.getByTestId("day-tip")).toHaveTextContent(/05 Oct, 2026/);
+  });
+
+  it("click se tooltip khulta hai; admin ko Edit milta hai jo modal kholta hai", async () => {
     renderReport("admin");
 
     const present = await findCell(/^1 Present/);
@@ -164,7 +251,7 @@ describe("MonthlyReport compact cells + detail tooltip", () => {
     expect(screen.getByTestId("edit-modal")).toHaveTextContent("Vikram Kumar 2026-10-01");
   });
 
-  it("staff ke liye Edit nahi, par tap/hover se detail dikhta hai", async () => {
+  it("staff ke liye Edit nahi, par click/tap se detail dikhta hai", async () => {
     renderReport("staff");
 
     const present = await findCell(/^1 Present/);
@@ -177,7 +264,7 @@ describe("MonthlyReport compact cells + detail tooltip", () => {
     expect(screen.queryByTestId("edit-modal")).not.toBeInTheDocument();
   });
 
-  it("pinned tooltip Esc se band hota hai", async () => {
+  it("click se khula tooltip Esc se band hota hai", async () => {
     renderReport("admin");
 
     const present = await findCell(/^1 Present/);

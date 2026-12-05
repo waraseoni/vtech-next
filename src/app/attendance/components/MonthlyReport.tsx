@@ -27,10 +27,11 @@ import {
   Clock,
   X,
   Edit3,
+  Search,
 } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
 import AttendanceModal from "./AttendanceModal";
-import { currentMonthIST, parseISTDate, fmtTimeIST } from "@/lib/dateUtils";
+import { currentMonthIST, parseISTDate, fmtTimeIST, todayIST } from "@/lib/dateUtils";
 import { computeDay, fmtMins, nowIST } from "@/lib/attendance-hours";
 import { autoClosePrevDaysFor } from "@/lib/attendance-derive";
 import { bizDutyFromMeta, dutyFor, fmtDuty, type Duty, type DutyScheduleRow } from "@/lib/duty";
@@ -46,6 +47,8 @@ interface DayData {
   day: number;
   status: 0 | 1 | 2 | 3;
   isSunday: boolean;
+  /** Aaj se aage ka din — edit/tooltip locked (sirf current + past interactive). */
+  isFuture: boolean;
   timeIn: string;
   timeOut: string;
   hours: string;
@@ -126,6 +129,15 @@ const dayPillCls = (status: 0 | 1 | 2 | 3, isSunday: boolean): string => {
   return "bg-red-600/70 text-white shadow-sm shadow-red-900/30"; // Weekday absent
 };
 
+/** Calendar cell tone — heatmap se softer, kyunki cell me 3 lines text hoti hain. */
+const calendarCellCls = (status: 0 | 1 | 2 | 3, isSunday: boolean): string => {
+  if (status === 0) return "bg-app/60 border-app text-muted-2";
+  if (status === 1) return "bg-emerald-500/10 border-emerald-500/30";
+  if (status === 3) return "bg-amber-500/10 border-amber-500/30";
+  if (isSunday) return "bg-red-500/[0.06] border-red-500/20";
+  return "bg-red-500/10 border-red-500/25";
+};
+
 // ── Day helpers (cell rendering + detail tooltip) ───────────────────────────
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -181,13 +193,13 @@ type TipState = {
   dateStr: string;
   day: DayData;
   anchor: TipAnchor;
-  pinned: boolean;
 };
 
 /**
- * Detail tooltip — hover (desktop) + tap (mobile) dono isi se.
- * portal + fixed positioning kyunki table `overflow-x-auto` hai → absolute
- * tooltip edge cells par clip ho jata.
+ * Detail tooltip — sirf click/tap se khulta hai aur tab tak khula rehta hai
+ * jab tak user bahar click / Esc / close na kare. Hover se open-close flicker
+ * nahi hota, isliye padhne ka time milta hai (desktop + touch same behaviour).
+ * portal + fixed positioning kyunki calendar cell ke andar clip ho jata.
  */
 function DayTip({
   tip,
@@ -195,8 +207,6 @@ function DayTip({
   isAdmin,
   onEdit,
   onClose,
-  onEnter,
-  onLeave,
 }: {
   tip: TipState;
   /** Staff ki current duty (label/DB basis) — tooltip isi ko match kare (§9). */
@@ -204,8 +214,6 @@ function DayTip({
   isAdmin: boolean;
   onEdit: () => void;
   onClose: () => void;
-  onEnter: () => void;
-  onLeave: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: 0, top: 0, ready: false });
@@ -259,8 +267,8 @@ function DayTip({
     <div
       ref={ref}
       data-testid="day-tip"
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
+      role="dialog"
+      aria-label={`${dayLabel(tip.dateStr)} detail`}
       className="w-[200px] rounded-xl border border-app bg-panel p-2.5 shadow-2xl"
       style={{
         position: "fixed",
@@ -331,6 +339,183 @@ function DayTip({
   );
 }
 
+/**
+ * Ek staff ka month card — PC "All Staff" overview grid + mobile cards dono
+ * yahi use karte hain. Date par click karne se wahi DayTip khulta hai;
+ * future dates locked hain (koi tooltip/edit nahi). `onOpenCalendar` sirf
+ * PC overview me diya jata hai.
+ */
+function StaffMonthCard({
+  md,
+  month,
+  monthName,
+  firstDay,
+  DOW_LABELS,
+  tip,
+  onClickCell,
+  onOpenCalendar,
+}: {
+  md: MechanicMonthData;
+  month: string;
+  monthName: string;
+  firstDay: number;
+  DOW_LABELS: string[];
+  tip: TipState | null;
+  onClickCell: (el: HTMLDivElement, mId: number, dateStr: string, day: DayData) => void;
+  onOpenCalendar?: () => void;
+}) {
+  const effectiveDays = md.fullDays + md.halfDays * 0.5;
+  const workingDays = md.days.filter((d) => d.status !== 0).length;
+  const attendanceRate = workingDays > 0 ? (effectiveDays / workingDays) * 100 : 0;
+
+  return (
+    <div className="bg-panel border border-app rounded-2xl p-3.5 shadow-sm space-y-3">
+      {/* Card Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <MechAvatar image={md.mechanic.image} name={md.mechanic.name} cls="w-9 h-9 text-xs" />
+          <div className="min-w-0">
+            <p className="text-app dark:text-white font-black text-sm truncate">
+              {md.mechanic.name}
+            </p>
+            <p className="text-[10px] text-muted font-medium leading-tight">
+              {monthName} · <span className="font-bold text-indigo-300">Duty {md.dutyLabel}</span>
+              <span
+                className="ml-2 font-bold text-blue-300"
+                title={`Mahine ki total working hours (aaj tak) — ${md.monthMins} min`}
+              >
+                Total {fmtMins(md.monthMins)}
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-md">
+            P:{md.fullDays}
+          </span>
+          <span className="text-[10px] font-black text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-md">
+            H:{md.halfDays}
+          </span>
+          <span className="text-[10px] font-black text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-md">
+            A:{md.absentDays}
+          </span>
+        </div>
+      </div>
+
+      {/* Attendance Progress Bar */}
+      <div className="space-y-1">
+        <div className="flex justify-between text-[10px] font-bold">
+          <span className="text-muted">Attendance Rate</span>
+          <span
+            className={
+              attendanceRate >= 80
+                ? "text-emerald-400"
+                : attendanceRate >= 50
+                  ? "text-amber-400"
+                  : "text-red-400"
+            }
+          >
+            {attendanceRate.toFixed(0)}%
+          </span>
+        </div>
+        <div className="h-1.5 bg-app rounded-full border border-app overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all ${
+              attendanceRate >= 80
+                ? "bg-emerald-500"
+                : attendanceRate >= 50
+                  ? "bg-amber-500"
+                  : "bg-red-500"
+            }`}
+            style={{ width: `${Math.min(100, attendanceRate)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Calendar Mini-Heatmap */}
+      <div>
+        {/* Day-of-week headers */}
+        <div className="grid grid-cols-7 gap-0.5 mb-0.5">
+          {DOW_LABELS.map((d, i) => (
+            <div
+              key={i}
+              className={`text-[9px] font-black text-center py-0.5 ${
+                i === 0 ? "text-red-500" : "text-muted-2"
+              }`}
+            >
+              {d}
+            </div>
+          ))}
+        </div>
+        {/* Empty offset cells + day cells */}
+        <div className="grid grid-cols-7 gap-0.5">
+          {Array.from({ length: firstDay }).map((_, i) => (
+            <div key={`empty-${i}`} className="aspect-square" />
+          ))}
+          {md.days.map((day) => {
+            const dateStr = `${month}-${pad2(day.day)}`;
+            const sub = cellSub(day);
+            const isActive = tip?.mechanicId === md.mechanic.id && tip.dateStr === dateStr;
+            const locked = day.isFuture;
+            return (
+              <div
+                key={day.day}
+                role={locked ? undefined : "button"}
+                tabIndex={locked ? undefined : 0}
+                aria-pressed={locked ? undefined : isActive}
+                aria-label={cellAria(day)}
+                data-att-cell={locked ? undefined : ""}
+                onClick={
+                  locked
+                    ? undefined
+                    : (e) => onClickCell(e.currentTarget, md.mechanic.id, dateStr, day)
+                }
+                onKeyDown={
+                  locked
+                    ? undefined
+                    : (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onClickCell(e.currentTarget, md.mechanic.id, dateStr, day);
+                        }
+                      }
+                }
+                className={`aspect-square flex flex-col items-center justify-center gap-[1px] rounded-md font-black leading-none transition-all ${
+                  locked ? "cursor-default" : "cursor-pointer"
+                } ${dayPillCls(day.status, day.isSunday)} ${
+                  isActive ? "ring-2 ring-blue-400" : locked ? "" : "hover:scale-105"
+                }`}
+              >
+                {/* Date HAMESHA visible — attendance lagne par bhi kabhi hide nahi hota */}
+                <span className={day.status === 0 ? "text-[10px] text-app" : "text-[9px]"}>
+                  {day.day}
+                </span>
+                {sub && <span className="text-[8px]">{sub}</span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Footer summary — Edit sirf detail strip me (wahi source of truth) */}
+      <div className="pt-2 border-t border-app flex items-center justify-between gap-2">
+        <span className="text-[10px] font-bold text-muted">
+          Effective: <span className="text-blue-400">{effectiveDays.toFixed(1)} days</span>
+        </span>
+        {onOpenCalendar && (
+          <button
+            type="button"
+            onClick={onOpenCalendar}
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-bold hover:bg-blue-600 hover:text-white transition-all"
+          >
+            <Calendar size={11} /> Calendar
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function MonthlyReport({
   userRole,
   mechanicId,
@@ -351,6 +536,18 @@ export default function MonthlyReport({
   }, [monthParam, month]);
 
   const [mechanicsData, setMechanicsData] = useState<MechanicMonthData[]>([]);
+  // PC par do views: "overview" = sabhi staff cards ek saath (default),
+  // "calendar" = ek staff ka detailed in/out calendar. Dono me horizontal
+  // scroll nahi — isliye 31-column heatmap table ki zarurat nahi.
+  const layoutParam = searchParams.get("layout");
+  const [reportLayout, setReportLayout] = useState<"overview" | "calendar">(
+    layoutParam === "calendar" ? "calendar" : "overview"
+  );
+  const [staffQuery, setStaffQuery] = useState("");
+  const [selectedMechanicId, setSelectedMechanicId] = useState<number | null>(() => {
+    const n = Number(searchParams.get("staff"));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState<{
     mechanicId: number;
@@ -361,9 +558,8 @@ export default function MonthlyReport({
     timeOut?: string;
   } | null>(null);
   const [closing, setClosing] = useState(false);
-  // Detail tooltip — hover (desktop) / tap (mobile). pinned = click se khula.
+  // Detail tooltip — sirf click/tap se. Hover par open/close nahi hota.
   const [tip, setTip] = useState<TipState | null>(null);
-  const tipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // §4.3 lazy auto-close — sirf ek baar per mount (refresh/month-change par na dohraaye).
   const lazyClosedRef = useRef(false);
 
@@ -440,11 +636,11 @@ export default function MonthlyReport({
       for (let day = 1; day <= daysInMonth; day++) {
         const dateStr = `${month}-${day.toString().padStart(2, "0")}`;
         const att = attData?.find((a) => a.mechanic_id === mech.id && a.curr_date === dateStr);
-        const isFuture = dateStr >= todayStr;
+        const isUpcoming = dateStr >= todayStr;
         let status: 0 | 1 | 2 | 3;
         if (att) {
           status = att.status as 1 | 2 | 3;
-        } else if (isFuture) {
+        } else if (isUpcoming) {
           status = 0;
         } else {
           status = 2;
@@ -490,6 +686,7 @@ export default function MonthlyReport({
           day,
           status,
           isSunday: parseISTDate(dateStr).getDay() === 0,
+          isFuture: dateStr > todayStr,
           timeIn,
           timeOut: c?.effOut ?? rawOut, // effective (auto ya real)
           hours: c && c.workedMin > 0 ? fmtMins(c.workedMin) : "—",
@@ -521,6 +718,10 @@ export default function MonthlyReport({
     return { rows: result, pending, dutyChanges };
   }, [month, userRole, mechanicId]);
 
+  // Current month ka report live hai — checkout/check-in doosre tab se ho to
+  // bhi data stale na dikhe (focus/mount + 30s poll).
+  const isCurrentMonth = month === currentMonthIST();
+
   // Har mount par naya fetch nahi — 30s tak cache-hit; pending-close/editor
   // save ke baad refetch().
   const {
@@ -530,7 +731,14 @@ export default function MonthlyReport({
   } = useQuery({
     queryKey: ["monthly-report", month, userRole, mechanicId],
     queryFn: fetchData,
-    staleTime: 30_000,
+    // Attendance time-sensitive hai: doosre tab/page par checkout hote hi
+    // wapas aane par turant fresh data mile. Current month me 30s poll bhi,
+    // taaki page khula rehne par bhi In/Out/Work update ho.
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: isCurrentMonth ? 30_000 : false,
   });
 
   // P3: purane din jisme check-in hai par checkout nahi → header button se close.
@@ -542,6 +750,26 @@ export default function MonthlyReport({
   useEffect(() => {
     if (report) setMechanicsData(report.rows);
   }, [report]);
+
+  // Staff list/month badla aur selected staff gayab ho gaya → pehle staff par fallback.
+  useEffect(() => {
+    if (selectedMechanicId == null) return;
+    if (!mechanicsData.some((m) => m.mechanic.id === selectedMechanicId)) {
+      setSelectedMechanicId(null);
+    }
+  }, [mechanicsData, selectedMechanicId]);
+
+  // URL ↔ view/staff sync — refresh, back/forward aur shared link par wahi view.
+  // Sirf string param par depend (searchParams object identity par nahi).
+  const staffParam = searchParams.get("staff");
+  useEffect(() => {
+    setReportLayout(layoutParam === "calendar" ? "calendar" : "overview");
+  }, [layoutParam]);
+
+  useEffect(() => {
+    const n = Number(staffParam);
+    if (Number.isFinite(n) && n > 0) setSelectedMechanicId(n);
+  }, [staffParam]);
 
   // §4.3 lazy: report kholne par purane open rows ek hi batch me auto-close
   // (non-fatal, ek baar per mount) — kuch close hua to silent refresh (bina
@@ -556,21 +784,61 @@ export default function MonthlyReport({
       .catch(() => undefined);
   }, [mechanicsData, refetch]);
 
-  // Tooltip: Esc se band + unmount par hover-timer cleanup.
+  // Click-only tooltip: Esc, bahar click ya scroll par band. Hover par khula
+  // nahi rehta, isliye cursor hilne se padhne ka time khatam nahi hota.
   useEffect(() => {
+    if (!tip) return;
+    const close = () => setTip(null);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTip(null);
+      if (e.key === "Escape") close();
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      // Tooltip ke andar (Edit/Close) aur kisi bhi interactive date cell par
+      // click ko ignore karo — cell ka apna click handler toggle karega.
+      if (target?.closest('[data-testid="day-tip"]')) return;
+      if (target?.closest("[data-att-cell]")) return;
+      close();
     };
     window.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("keydown", onKey);
-      if (tipTimer.current) clearTimeout(tipTimer.current);
+      document.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
     };
-  }, []);
+  }, [tip]);
 
   useEffect(() => {
     setTip(null);
   }, [month]);
+
+  // Report URL — month ke saath layout/staff bhi preserve, taaki refresh/share
+  // par wahi view khule. Overview me `staff` param ki zarurat nahi.
+  const reportUrl = useCallback(
+    (nextLayout: "overview" | "calendar", nextMonth: string, staffId?: number | null) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("view", "report");
+      params.set("month", nextMonth);
+      params.set("layout", nextLayout);
+      const id = staffId ?? selectedMechanicId ?? mechanicsData[0]?.mechanic.id ?? null;
+      if (nextLayout === "calendar" && id) params.set("staff", String(id));
+      else params.delete("staff");
+      return `/attendance?${params.toString()}`;
+    },
+    [searchParams, selectedMechanicId, mechanicsData]
+  );
+
+  const switchLayout = (next: "overview" | "calendar", staffId?: number | null) => {
+    if (next === "calendar" && staffId) setSelectedMechanicId(staffId);
+    setReportLayout(next);
+    router.replace(reportUrl(next, month, staffId));
+  };
+
+  const openStaffCalendar = (id: number) => switchLayout("calendar", id);
 
   const changeMonth = (delta: -1 | 1) => {
     const d = parseISTDate(month + "-01");
@@ -581,53 +849,33 @@ export default function MonthlyReport({
       month: "2-digit",
     }).format(d);
     setMonth(newMonth);
-    router.push(`/attendance?view=report&month=${newMonth}`);
+    router.push(reportUrl(reportLayout, newMonth));
   };
 
-  // ── Detail tooltip (D2): hover (desktop) se khulta, click/tap se pin hota.
+  // ── Detail tooltip (D2): sirf click/tap se khulta hai aur tab tak khula
+  // rehta hai jab tak bahar click / Esc / Close na ho. Future dates locked.
   const anchorOf = (el: HTMLDivElement): TipAnchor => {
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   };
 
-  const clearTipTimer = () => {
-    if (tipTimer.current) clearTimeout(tipTimer.current);
-    tipTimer.current = null;
-  };
-
-  const hoverTip = (el: HTMLDivElement, mId: number, dateStr: string, day: DayData) => {
-    const anchor = anchorOf(el);
-    setTip((prev) =>
-      prev?.pinned ? prev : { mechanicId: mId, dateStr, day, anchor, pinned: false }
-    );
-  };
-
-  const hoverIn = () => clearTipTimer();
-
-  const hoverOut = () => {
-    clearTipTimer();
-    tipTimer.current = setTimeout(() => {
-      setTip((prev) => (prev && !prev.pinned ? null : prev));
-    }, 140);
-  };
-
   const clickTip = (el: HTMLDivElement, mId: number, dateStr: string, day: DayData) => {
+    if (day.isFuture) return; // aaj se aage — koi detail/edit nahi
     const anchor = anchorOf(el);
     setTip((prev) =>
-      prev && prev.pinned && prev.mechanicId === mId && prev.dateStr === dateStr
+      prev && prev.mechanicId === mId && prev.dateStr === dateStr
         ? null
-        : { mechanicId: mId, dateStr, day, anchor, pinned: true }
+        : { mechanicId: mId, dateStr, day, anchor }
     );
   };
 
-  const closeTip = () => {
-    clearTipTimer();
-    setTip(null);
-  };
+  const closeTip = () => setTip(null);
 
   // Popover ke andar Edit (admin) — data hamesha fresh `mechanicsData` se.
   const openEditFromTip = () => {
     if (!tip) return;
+    // Double safety: future date ke liye edit kabhi na khule (UI me locked hai).
+    if (tip.day.isFuture || tip.dateStr > todayIST()) return;
     if (!requireAdmin(userRole, "manage")) return;
     const md = mechanicsData.find((m) => m.mechanic.id === tip.mechanicId);
     if (!md) return;
@@ -722,14 +970,31 @@ export default function MonthlyReport({
     const totalHalfDays = mechanicsData.reduce((s, m) => s + m.halfDays, 0);
     const totalAbsent = mechanicsData.reduce((s, m) => s + m.absentDays, 0);
     const totalEffective = mechanicsData.reduce((s, m) => s + m.fullDays + m.halfDays * 0.5, 0);
+    const totalMinutes = mechanicsData.reduce((s, m) => s + m.monthMins, 0);
     const daysInMonth =
       mechanicsData.length > 0 ? mechanicsData[0].days.filter((d) => d.status !== 0).length : 0;
     const overallRate =
       totalStaff > 0 && daysInMonth > 0
         ? ((totalFullDays + totalHalfDays * 0.5) / (totalStaff * daysInMonth)) * 100
         : 0;
-    return { totalStaff, totalFullDays, totalHalfDays, totalAbsent, totalEffective, overallRate };
+    return {
+      totalStaff,
+      totalFullDays,
+      totalHalfDays,
+      totalAbsent,
+      totalEffective,
+      totalMinutes,
+      overallRate,
+    };
   }, [mechanicsData]);
+
+  // Many staff → overview me naam se search (8 se kam par input hide).
+  const filteredStaff = useMemo(() => {
+    const q = staffQuery.trim().toLowerCase();
+    return q
+      ? mechanicsData.filter((m) => m.mechanic.name.toLowerCase().includes(q))
+      : mechanicsData;
+  }, [mechanicsData, staffQuery]);
 
   if (loading)
     return (
@@ -757,8 +1022,11 @@ export default function MonthlyReport({
     year: "numeric",
     timeZone: "Asia/Kolkata",
   });
-  const isCurrentMonth = month === currentMonthIST();
+  const todayStr = todayIST();
   const DOW_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+  // PC calendar ka active staff — selection na ho to pehla staff.
+  const activeReport =
+    mechanicsData.find((m) => m.mechanic.id === selectedMechanicId) ?? mechanicsData[0];
 
   return (
     <div className="space-y-3.5">
@@ -783,7 +1051,7 @@ export default function MonthlyReport({
               value={month}
               onChange={(e) => {
                 setMonth(e.target.value);
-                router.push(`/attendance?view=report&month=${e.target.value}`);
+                router.push(reportUrl(reportLayout, e.target.value));
               }}
               className="w-full h-full opacity-0 absolute inset-0 cursor-pointer [color-scheme:dark]"
               title="Pick Month"
@@ -801,7 +1069,7 @@ export default function MonthlyReport({
               onClick={() => {
                 const cur = currentMonthIST();
                 setMonth(cur);
-                router.push(`/attendance?view=report&month=${cur}`);
+                router.push(reportUrl(reportLayout, cur));
               }}
               className="ml-1 px-2 py-0.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-bold hover:bg-blue-500 hover:text-white transition-all"
             >
@@ -836,12 +1104,55 @@ export default function MonthlyReport({
 
         {/* Compact KPI Pills */}
         <div className="flex items-center gap-2 flex-wrap">
+          {/* PC view toggle — admin/staff dono ke liye; mobile par cards hi hain */}
+          <div className="hidden md:flex items-center gap-1 bg-app p-1 rounded-xl border border-app">
+            <button
+              type="button"
+              data-testid="layout-overview"
+              aria-pressed={reportLayout === "overview"}
+              onClick={() => switchLayout("overview")}
+              title="All Staff — sabhi staff ke month cards ek saath (no horizontal scroll)"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                reportLayout === "overview"
+                  ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"
+                  : "text-muted hover:text-app dark:hover:text-white"
+              }`}
+            >
+              <Users size={11} /> All Staff
+            </button>
+            <button
+              type="button"
+              data-testid="layout-calendar"
+              aria-pressed={reportLayout === "calendar"}
+              onClick={() => switchLayout("calendar")}
+              title="Calendar — ek staff ka detailed In/Out + worked hours"
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                reportLayout === "calendar"
+                  ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"
+                  : "text-muted hover:text-app dark:hover:text-white"
+              }`}
+            >
+              <Calendar size={11} /> Calendar
+            </button>
+          </div>
+          <div
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-app border border-app rounded-xl"
+            title="Is mahine ki total working hours (aaj tak)"
+          >
+            <Clock size={12} className="text-blue-400" />
+            <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider">
+              Hours
+            </span>
+            <span className="text-xs font-black text-app dark:text-white">
+              {fmtMins(overallStats.totalMinutes)}
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-app border border-app rounded-xl">
             <TrendingUp size={12} className="text-blue-400" />
             <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider">
               Rate
             </span>
-            <span className="text-xs font-black text-white">
+            <span className="text-xs font-black text-app dark:text-white">
               {overallStats.overallRate.toFixed(0)}%
             </span>
           </div>
@@ -867,305 +1178,324 @@ export default function MonthlyReport({
         </div>
       </div>
 
-      {/* ── Desktop Heatmap Table (md+) ── */}
-      <div className="hidden md:block bg-panel border border-app rounded-2xl overflow-hidden shadow-md">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
-            {/* Header: Staff | 1..N day numbers | P | H | A | Eff */}
-            <thead>
-              <tr className="bg-app border-b border-app">
-                <th className="py-2.5 px-3 text-left text-[10px] font-bold uppercase tracking-wider text-muted sticky left-0 bg-app z-10 min-w-[160px]">
-                  Staff Member
-                </th>
-                {mechanicsData[0]?.days.map((day) => (
-                  <th
-                    key={day.day}
-                    className={`py-2 px-0 text-center text-[10px] font-bold w-7 ${
-                      day.isSunday ? "text-red-500" : "text-muted"
-                    }`}
-                    title={
-                      DOW_LABELS[
-                        parseISTDate(`${month}-${day.day.toString().padStart(2, "0")}`).getDay()
-                      ]
-                    }
-                  >
-                    {day.day}
-                  </th>
-                ))}
-                <th className="py-2.5 px-2 text-center text-[10px] font-bold uppercase tracking-wider text-emerald-400 min-w-[32px]">
-                  P
-                </th>
-                <th className="py-2.5 px-2 text-center text-[10px] font-bold uppercase tracking-wider text-amber-400 min-w-[32px]">
-                  H
-                </th>
-                <th className="py-2.5 px-2 text-center text-[10px] font-bold uppercase tracking-wider text-red-400 min-w-[32px]">
-                  A
-                </th>
-                <th className="py-2.5 px-2 text-center text-[10px] font-bold uppercase tracking-wider text-blue-400 min-w-[42px]">
-                  Eff.
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#21293d]/50">
-              {mechanicsData.map((md) => (
-                <tr
-                  key={md.mechanic.id}
-                  className="hover:bg-blue-500/[0.02] transition-colors group"
-                >
-                  {/* Staff Name + duty (naam ke sath hi) */}
-                  <td className="py-2 px-3 sticky left-0 bg-panel group-hover:bg-panel-2 z-10 transition-colors">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <MechAvatar
-                        image={md.mechanic.image}
-                        name={md.mechanic.name}
-                        cls="w-6 h-6 text-[9px]"
-                      />
-                      <div className="min-w-0">
-                        <span className="block text-white font-bold text-xs truncate max-w-[110px]">
-                          {md.mechanic.name}
-                        </span>
-                        <span
-                          className="block text-[9px] font-bold text-indigo-300 truncate max-w-[110px]"
-                          title="Us mahine ki applicable duty (month-end tak)"
-                        >
-                          Duty {md.dutyLabel}
-                        </span>
-                        <span
-                          className="block text-[9px] font-bold text-blue-300 truncate max-w-[110px]"
-                          title={`Mahine ki total working hours (aaj tak) — ${md.monthMins} min`}
-                        >
-                          Total {fmtMins(md.monthMins)}
-                        </span>
-                      </div>
-                    </div>
-                  </td>
-                  {/* Day Heatmap Cells */}
-                  {md.days.map((day) => {
-                    const dateStr = `${month}-${pad2(day.day)}`;
-                    const sub = cellSub(day);
-                    const isActive = tip?.mechanicId === md.mechanic.id && tip.dateStr === dateStr;
-                    return (
-                      <td key={day.day} className="py-1.5 px-0 text-center">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          aria-label={cellAria(day)}
-                          aria-pressed={isActive}
-                          onMouseEnter={(e) =>
-                            hoverTip(e.currentTarget, md.mechanic.id, dateStr, day)
-                          }
-                          onMouseLeave={hoverOut}
-                          onClick={(e) => clickTip(e.currentTarget, md.mechanic.id, dateStr, day)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              clickTip(e.currentTarget, md.mechanic.id, dateStr, day);
-                            }
-                          }}
-                          className={`mx-auto w-7 h-7 flex flex-col items-center justify-center gap-[1px] rounded-md font-black leading-none transition-all select-none cursor-pointer ${dayPillCls(day.status, day.isSunday)} ${
-                            isActive ? "ring-2 ring-blue-400" : "hover:scale-110"
+      {/* ── PC All Staff Overview (md+) — sabhi cards ek saath, no h-scroll ── */}
+      {reportLayout === "overview" && (
+        <div className="hidden md:block space-y-2.5" data-testid="staff-overview">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-muted">
+              All Staff — {mechanicsData.length} staff · {monthName}
+              <span className="ml-2 text-muted-2 font-medium">
+                Date par click karein — detail tooltip khulega; future dates locked hain.
+              </span>
+            </p>
+            {(mechanicsData.length > 8 || staffQuery) && (
+              <div className="relative">
+                <Search
+                  size={12}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-2 pointer-events-none"
+                />
+                <input
+                  value={staffQuery}
+                  onChange={(e) => setStaffQuery(e.target.value)}
+                  placeholder="Search staff…"
+                  className="w-44 bg-app border border-app rounded-xl pl-7 pr-2.5 py-1.5 text-[11px] font-bold text-app placeholder:text-[color:var(--muted-2)] focus:outline-none focus:border-blue-500/50"
+                />
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {filteredStaff.map((md) => (
+              <StaffMonthCard
+                key={md.mechanic.id}
+                md={md}
+                month={month}
+                monthName={monthName}
+                firstDay={firstDay}
+                DOW_LABELS={DOW_LABELS}
+                tip={tip}
+                onClickCell={clickTip}
+                onOpenCalendar={() => openStaffCalendar(md.mechanic.id)}
+              />
+            ))}
+          </div>
+          {filteredStaff.length === 0 && (
+            <div className="bg-panel border border-dashed border-app rounded-2xl p-8 text-center text-muted text-xs font-bold">
+              &quot;{staffQuery}&quot; se koi staff nahi mila.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Desktop Calendar (md+) — In/Out + worked hours per date, no h-scroll ── */}
+      {reportLayout === "calendar" && (
+        <div className="hidden md:block" data-testid="pc-calendar">
+          {activeReport && (
+            <div className="bg-panel border border-app rounded-2xl shadow-sm overflow-hidden">
+              {/* Staff selector — 8 tak chips, usse zyada par compact dropdown */}
+              <div className="p-2.5 sm:p-3 border-b border-app">
+                {mechanicsData.length > 8 ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-muted uppercase tracking-wider">
+                      Staff
+                    </span>
+                    <select
+                      value={activeReport.mechanic.id}
+                      onChange={(e) => switchLayout("calendar", Number(e.target.value))}
+                      className="flex-1 max-w-sm bg-app border border-app rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-app focus:outline-none focus:border-blue-500/50"
+                    >
+                      {mechanicsData.map((md) => (
+                        <option key={md.mechanic.id} value={md.mechanic.id}>
+                          {md.mechanic.name} — {fmtMins(md.monthMins)} · P{md.fullDays} H
+                          {md.halfDays} A{md.absentDays}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {mechanicsData.map((md) => {
+                      const active = md.mechanic.id === activeReport.mechanic.id;
+                      return (
+                        <button
+                          key={md.mechanic.id}
+                          type="button"
+                          onClick={() => switchLayout("calendar", md.mechanic.id)}
+                          title={`${md.mechanic.name} — ${fmtMins(md.monthMins)} total`}
+                          className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 transition-all ${
+                            active
+                              ? "bg-blue-500/10 border-blue-500/40 ring-1 ring-blue-500/30"
+                              : "bg-app border-app hover:border-blue-500/30"
                           }`}
                         >
-                          <span
-                            className={day.status === 0 ? "text-[10px] text-app" : "text-[9px]"}
-                          >
-                            {day.day}
+                          <MechAvatar
+                            image={md.mechanic.image}
+                            name={md.mechanic.name}
+                            cls="w-6 h-6 text-[9px]"
+                          />
+                          <span className="text-left min-w-0">
+                            <span
+                              className={`block text-[11px] font-bold truncate max-w-[130px] ${
+                                active ? "text-blue-400" : "text-app dark:text-white"
+                              }`}
+                            >
+                              {md.mechanic.name}
+                            </span>
+                            <span className="block text-[9px] text-muted font-bold whitespace-nowrap">
+                              {fmtMins(md.monthMins)} · P{md.fullDays} H{md.halfDays} A
+                              {md.absentDays}
+                            </span>
                           </span>
-                          {sub && <span className="text-[7px]">{sub}</span>}
-                        </div>
-                      </td>
-                    );
-                  })}
-                  {/* Summary Columns */}
-                  <td className="py-2 px-2 text-center">
-                    <span className="text-xs font-black text-emerald-400">{md.fullDays}</span>
-                  </td>
-                  <td className="py-2 px-2 text-center">
-                    <span className="text-xs font-black text-amber-400">{md.halfDays}</span>
-                  </td>
-                  <td className="py-2 px-2 text-center">
-                    <span className="text-xs font-black text-red-400">{md.absentDays}</span>
-                  </td>
-                  <td className="py-2 px-2 text-center">
-                    <span className="text-xs font-black text-blue-400">
-                      {(md.fullDays + md.halfDays * 0.5).toFixed(1)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            {/* Footer totals */}
-            <tfoot>
-              <tr className="bg-app border-t border-app">
-                <td className="py-2 px-3 text-[10px] font-bold text-muted uppercase tracking-wider sticky left-0 bg-app">
-                  Total ({mechanicsData.length})
-                </td>
-                {mechanicsData[0]?.days.map((_, i) => (
-                  <td key={i} />
-                ))}
-                <td className="py-2 px-2 text-center text-xs font-black text-emerald-400">
-                  {overallStats.totalFullDays}
-                </td>
-                <td className="py-2 px-2 text-center text-xs font-black text-amber-400">
-                  {overallStats.totalHalfDays}
-                </td>
-                <td className="py-2 px-2 text-center text-xs font-black text-red-400">
-                  {overallStats.totalAbsent}
-                </td>
-                <td className="py-2 px-2 text-center text-xs font-black text-blue-400">
-                  {overallStats.totalEffective.toFixed(1)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
-      {/* ── Mobile Calendar Cards (< md) ── */}
-      <div className="md:hidden grid grid-cols-1 gap-3">
-        {mechanicsData.map((md) => {
-          const effectiveDays = md.fullDays + md.halfDays * 0.5;
-          const workingDays = md.days.filter((d) => d.status !== 0).length;
-          const attendanceRate = workingDays > 0 ? (effectiveDays / workingDays) * 100 : 0;
-
-          return (
-            <div
-              key={md.mechanic.id}
-              className="bg-panel border border-app rounded-2xl p-3.5 shadow-sm space-y-3"
-            >
-              {/* Card Header */}
-              <div className="flex items-center justify-between gap-2">
+              {/* Selected staff header */}
+              <div className="p-3 border-b border-app flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <MechAvatar
-                    image={md.mechanic.image}
-                    name={md.mechanic.name}
+                    image={activeReport.mechanic.image}
+                    name={activeReport.mechanic.name}
                     cls="w-9 h-9 text-xs"
                   />
                   <div className="min-w-0">
-                    <p className="text-white font-black text-sm truncate">{md.mechanic.name}</p>
-                    <p className="text-[10px] text-muted font-medium">
+                    <p className="text-app dark:text-white font-black text-sm truncate">
+                      {activeReport.mechanic.name}
+                    </p>
+                    <p className="text-[10px] text-muted font-medium truncate">
                       {monthName} ·{" "}
-                      <span className="font-bold text-indigo-300">Duty {md.dutyLabel}</span>
+                      <span className="font-bold text-indigo-300">
+                        Duty {activeReport.dutyLabel}
+                      </span>
                       <span
                         className="ml-2 font-bold text-blue-300"
-                        title={`Mahine ki total working hours (aaj tak) — ${md.monthMins} min`}
+                        title={`Mahine ki total working hours (aaj tak) — ${activeReport.monthMins} min`}
                       >
-                        Total {fmtMins(md.monthMins)}
+                        Total {fmtMins(activeReport.monthMins)}
                       </span>
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-md">
-                    P:{md.fullDays}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
+                    P: {activeReport.fullDays}
                   </span>
-                  <span className="text-[10px] font-black text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-md">
-                    H:{md.halfDays}
+                  <span className="text-[10px] font-black text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md">
+                    H: {activeReport.halfDays}
                   </span>
-                  <span className="text-[10px] font-black text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded-md">
-                    A:{md.absentDays}
+                  <span className="text-[10px] font-black text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded-md">
+                    A: {activeReport.absentDays}
+                  </span>
+                  <span className="text-[10px] font-black text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2 py-0.5 rounded-md">
+                    Eff: {(activeReport.fullDays + activeReport.halfDays * 0.5).toFixed(1)}
                   </span>
                 </div>
               </div>
 
-              {/* Attendance Progress Bar */}
-              <div className="space-y-1">
-                <div className="flex justify-between text-[10px] font-bold">
-                  <span className="text-muted">Attendance Rate</span>
-                  <span
-                    className={
-                      attendanceRate >= 80
-                        ? "text-emerald-400"
-                        : attendanceRate >= 50
-                          ? "text-amber-400"
-                          : "text-red-400"
-                    }
-                  >
-                    {attendanceRate.toFixed(0)}%
-                  </span>
-                </div>
-                <div className="h-1.5 bg-app rounded-full border border-app overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      attendanceRate >= 80
-                        ? "bg-emerald-500"
-                        : attendanceRate >= 50
-                          ? "bg-amber-500"
-                          : "bg-red-500"
-                    }`}
-                    style={{ width: `${Math.min(100, attendanceRate)}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Calendar Mini-Heatmap */}
-              <div>
-                {/* Day-of-week headers */}
-                <div className="grid grid-cols-7 gap-0.5 mb-0.5">
+              {/* Calendar grid */}
+              <div className="p-2 sm:p-3">
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1">
                   {DOW_LABELS.map((d, i) => (
                     <div
-                      key={i}
-                      className={`text-[9px] font-black text-center py-0.5 ${i === 0 ? "text-red-500" : "text-muted-2"}`}
+                      key={d}
+                      className={`text-[9px] sm:text-[10px] font-black text-center py-0.5 ${
+                        i === 0 ? "text-red-500" : "text-muted-2"
+                      }`}
                     >
                       {d}
                     </div>
                   ))}
                 </div>
-                {/* Empty offset cells + day cells */}
-                <div className="grid grid-cols-7 gap-0.5">
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                   {Array.from({ length: firstDay }).map((_, i) => (
-                    <div key={`empty-${i}`} className="aspect-square" />
+                    <div key={`pc-empty-${i}`} className="min-h-[74px] xl:min-h-[86px]" />
                   ))}
-                  {md.days.map((day) => {
+                  {activeReport.days.map((day) => {
                     const dateStr = `${month}-${pad2(day.day)}`;
-                    const sub = cellSub(day);
-                    const isActive = tip?.mechanicId === md.mechanic.id && tip.dateStr === dateStr;
+                    const isActive =
+                      tip?.mechanicId === activeReport.mechanic.id && tip.dateStr === dateStr;
+                    const isToday = dateStr === todayStr;
+                    const locked = day.isFuture;
+                    const chipCls =
+                      day.status === 1
+                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
+                        : day.status === 3
+                          ? "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                          : day.status === 2
+                            ? "bg-red-500/15 border-red-500/30 text-red-400"
+                            : "bg-app border-app text-muted-2";
                     return (
                       <div
                         key={day.day}
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={isActive}
+                        role={locked ? undefined : "button"}
+                        tabIndex={locked ? undefined : 0}
                         aria-label={cellAria(day)}
-                        onMouseEnter={(e) =>
-                          hoverTip(e.currentTarget, md.mechanic.id, dateStr, day)
+                        aria-pressed={locked ? undefined : isActive}
+                        data-att-cell={locked ? undefined : ""}
+                        onClick={
+                          locked
+                            ? undefined
+                            : (e) =>
+                                clickTip(e.currentTarget, activeReport.mechanic.id, dateStr, day)
                         }
-                        onMouseLeave={hoverOut}
-                        onClick={(e) => clickTip(e.currentTarget, md.mechanic.id, dateStr, day)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            clickTip(e.currentTarget, md.mechanic.id, dateStr, day);
-                          }
-                        }}
-                        className={`aspect-square flex flex-col items-center justify-center gap-[1px] rounded-md font-black leading-none transition-all cursor-pointer ${dayPillCls(
-                          day.status,
-                          day.isSunday
-                        )} ${isActive ? "ring-2 ring-blue-400" : "hover:scale-105"}`}
+                        onKeyDown={
+                          locked
+                            ? undefined
+                            : (e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  clickTip(e.currentTarget, activeReport.mechanic.id, dateStr, day);
+                                }
+                              }
+                        }
+                        className={`min-h-[74px] xl:min-h-[86px] min-w-0 rounded-lg border p-1.5 flex flex-col text-left transition-all select-none ${
+                          locked ? "cursor-default" : "cursor-pointer"
+                        } ${calendarCellCls(day.status, day.isSunday)} ${
+                          isActive
+                            ? "ring-2 ring-blue-400"
+                            : locked
+                              ? ""
+                              : "hover:border-blue-500/50"
+                        }`}
                       >
-                        {/* Date HAMESHA visible — attendance lagne par bhi kabhi hide nahi hota */}
-                        <span className={day.status === 0 ? "text-[10px] text-app" : "text-[9px]"}>
-                          {day.day}
-                        </span>
-                        {sub && <span className="text-[8px]">{sub}</span>}
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`inline-flex items-center justify-center text-[11px] font-black w-5 h-5 rounded-full ${
+                              isToday
+                                ? "bg-blue-600 text-white"
+                                : day.isSunday
+                                  ? "text-red-400"
+                                  : "text-app dark:text-white"
+                            }`}
+                          >
+                            {day.day}
+                          </span>
+                          {day.status !== 0 && (
+                            <span
+                              className={`text-[8px] font-black px-1 py-[1px] rounded border leading-none ${chipCls}`}
+                            >
+                              {STATUS_LETTER[day.status]}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-auto pt-1 space-y-[2px] text-[9px] sm:text-[10px] leading-tight min-w-0">
+                          {day.status === 0 ? (
+                            <span className="text-muted-2">—</span>
+                          ) : day.timeIn ? (
+                            <>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-muted-2 font-bold">In</span>
+                                <span
+                                  className="font-bold text-emerald-400 whitespace-nowrap"
+                                  title={fmtTimeIST(day.timeIn)}
+                                >
+                                  {fmtTimeIST(day.timeIn)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-muted-2 font-bold">Out</span>
+                                <span
+                                  className="font-bold text-red-400 whitespace-nowrap"
+                                  title={
+                                    day.timeOut
+                                      ? `${fmtTimeIST(day.timeOut)}${day.outAuto ? " (auto checkout)" : ""}`
+                                      : "Checkout pending"
+                                  }
+                                >
+                                  {day.timeOut ? fmtTimeIST(day.timeOut) : "—"}
+                                  {day.outAuto && day.timeOut ? "*" : ""}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 min-w-0 border-t border-app/70 pt-[2px]">
+                                <span className="text-muted-2 font-bold">Work</span>
+                                <span className="font-black text-blue-400 whitespace-nowrap">
+                                  {day.hours}
+                                </span>
+                              </div>
+                            </>
+                          ) : (
+                            <span
+                              className={`font-black ${
+                                day.status === 2 ? "text-red-400" : "text-amber-400"
+                              }`}
+                            >
+                              {STATUS_WORD[day.status]}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
-
-              {/* Footer summary — Edit sirf detail strip me (wahi source of truth) */}
-              <div className="pt-2 border-t border-app text-[10px] font-bold">
-                <span className="text-muted">
-                  Effective: <span className="text-blue-400">{effectiveDays.toFixed(1)} days</span>
-                </span>
+                <p className="mt-2 text-[9px] text-muted-2">
+                  * auto checkout (duty end). Date par click = detail + admin edit; future dates
+                  locked.
+                </p>
               </div>
             </div>
-          );
-        })}
+          )}
+        </div>
+      )}
+
+      {/* ── Mobile Calendar Cards (< md) ── */}
+      <div className="md:hidden grid grid-cols-1 gap-3">
+        {mechanicsData.map((md) => (
+          <StaffMonthCard
+            key={md.mechanic.id}
+            md={md}
+            month={month}
+            monthName={monthName}
+            firstDay={firstDay}
+            DOW_LABELS={DOW_LABELS}
+            tip={tip}
+            onClickCell={clickTip}
+          />
+        ))}
       </div>
 
-      {/* Detail tooltip — hover (desktop) / tap (mobile), portal → body */}
+      {/* Detail tooltip — click/tap se, portal → body */}
       {tip && (
         <DayTip
           tip={tip}
@@ -1173,8 +1503,6 @@ export default function MonthlyReport({
           isAdmin={userRole === "admin"}
           onEdit={openEditFromTip}
           onClose={closeTip}
-          onEnter={hoverIn}
-          onLeave={hoverOut}
         />
       )}
 
