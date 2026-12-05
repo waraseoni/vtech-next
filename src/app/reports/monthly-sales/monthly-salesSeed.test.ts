@@ -23,8 +23,12 @@ function makeMockSupabase(tables: Record<string, unknown[]>) {
 describe("fetchMonthlySalesSeed", () => {
   it("uses snapshot product_name when master product is renamed", async () => {
     const supabase = makeMockSupabase({
-      transaction_list: [{ id: 1, code: "J-1", client_name: null, date_updated: "2026-01-10T10:00:00Z" }],
-      transaction_products: [{ transaction_id: 1, product_id: 20, product_name: "Old Product", price: 100, qty: 2 }],
+      transaction_list: [
+        { id: 1, code: "J-1", client_name: null, date_updated: "2026-01-10T10:00:00Z" },
+      ],
+      transaction_products: [
+        { transaction_id: 1, product_id: 20, product_name: "Old Product", price: 100, qty: 2 },
+      ],
       client_list: [],
       product_list: [{ id: 20, name: "Renamed Product" }],
     });

@@ -38,7 +38,14 @@ export async function fetchCustomServiceSeed(
         .from("transaction_services")
         .select("service_id, service_name, price, transaction_id")
         .in("transaction_id", txnIds)
-    : { data: [] as { service_id: number; service_name?: string | null; price: number; transaction_id: number }[] };
+    : {
+        data: [] as {
+          service_id: number;
+          service_name?: string | null;
+          price: number;
+          transaction_id: number;
+        }[],
+      };
 
   const { data: clients } = await supabase
     .from("client_list")

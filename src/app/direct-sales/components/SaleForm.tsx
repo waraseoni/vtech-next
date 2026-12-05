@@ -331,7 +331,10 @@ export default function SaleForm({ mode, saleId, initial }: SaleFormProps) {
 
     const loadedItems: SaleItem[] = items_.map((i) => ({
       product_id: i.product_id,
-      product_name: (i as SaleItemRow & { product_name?: string | null }).product_name || pMap.get(i.product_id) || "Unknown Product",
+      product_name:
+        (i as SaleItemRow & { product_name?: string | null }).product_name ||
+        pMap.get(i.product_id) ||
+        "Unknown Product",
       qty: i.qty,
       price: i.price,
       original_qty: i.qty, // store original so stock calc is correct

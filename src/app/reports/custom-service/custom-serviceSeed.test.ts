@@ -21,8 +21,12 @@ function makeMockSupabase(tables: Record<string, unknown[]>) {
 describe("fetchCustomServiceSeed", () => {
   it("uses snapshot service_name when master service is renamed", async () => {
     const supabase = makeMockSupabase({
-      transaction_list: [{ id: 1, code: "J-1", client_name: null, date_updated: "2026-01-10T10:00:00Z" }],
-      transaction_services: [{ transaction_id: 1, service_id: 10, service_name: "Old Service Name", price: 500 }],
+      transaction_list: [
+        { id: 1, code: "J-1", client_name: null, date_updated: "2026-01-10T10:00:00Z" },
+      ],
+      transaction_services: [
+        { transaction_id: 1, service_id: 10, service_name: "Old Service Name", price: 500 },
+      ],
       client_list: [],
       service_list: [{ id: 10, name: "New Service Name", description: "Desc" }],
     });
@@ -35,8 +39,12 @@ describe("fetchCustomServiceSeed", () => {
 
   it("uses snapshot service_name when master service is soft-deleted", async () => {
     const supabase = makeMockSupabase({
-      transaction_list: [{ id: 2, code: "J-2", client_name: null, date_updated: "2026-01-11T10:00:00Z" }],
-      transaction_services: [{ transaction_id: 2, service_id: 11, service_name: "Deleted Service", price: 300 }],
+      transaction_list: [
+        { id: 2, code: "J-2", client_name: null, date_updated: "2026-01-11T10:00:00Z" },
+      ],
+      transaction_services: [
+        { transaction_id: 2, service_id: 11, service_name: "Deleted Service", price: 300 },
+      ],
       client_list: [],
       service_list: [],
     });
