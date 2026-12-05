@@ -84,6 +84,7 @@ async function fetchInvoiceSeed(
   const itemRows = (itemsRes.data || []) as {
     id: number;
     product_id: number;
+    product_name?: string | null;
     qty: number;
     price: number;
   }[];
@@ -99,7 +100,7 @@ async function fetchInvoiceSeed(
 
   const items: DirectSaleInvoiceItem[] = itemRows.map((i) => ({
     ...i,
-    product_name: pMap.get(i.product_id) || "Unknown",
+    product_name: i.product_name || pMap.get(i.product_id) || "Unknown",
     total: i.qty * i.price,
   }));
 

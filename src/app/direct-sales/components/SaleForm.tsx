@@ -308,7 +308,7 @@ export default function SaleForm({ mode, saleId, initial }: SaleFormProps) {
 
     const { data: itemRows, error: itemErr } = await supabase
       .from("direct_sale_items")
-      .select("product_id, qty, price")
+      .select("product_id, product_name, qty, price")
       .eq("sale_id", saleId);
     if (itemErr) console.error("[direct-sale edit] items load failed", itemErr);
     const items_ = (itemRows || []) as SaleItemRow[];
@@ -331,7 +331,7 @@ export default function SaleForm({ mode, saleId, initial }: SaleFormProps) {
 
     const loadedItems: SaleItem[] = items_.map((i) => ({
       product_id: i.product_id,
-      product_name: pMap.get(i.product_id) || "Unknown Product",
+      product_name: (i as SaleItemRow & { product_name?: string | null }).product_name || pMap.get(i.product_id) || "Unknown Product",
       qty: i.qty,
       price: i.price,
       original_qty: i.qty, // store original so stock calc is correct
@@ -477,6 +477,7 @@ export default function SaleForm({ mode, saleId, initial }: SaleFormProps) {
         p_last_edited_by_name: null,
         p_items: items.map((i) => ({
           product_id: i.product_id,
+          product_name: i.product_name,
           qty: i.qty,
           price: i.price,
         })),

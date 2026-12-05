@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS public.direct_sale_items (
     id integer NOT NULL,
     sale_id integer NOT NULL,
     product_id integer NOT NULL,
+    product_name text,
     qty integer NOT NULL,
     price numeric(15,2) NOT NULL
 );
@@ -761,6 +762,7 @@ do $$ begin
   alter table public.direct_sale_items add column if not exists id integer;
   alter table public.direct_sale_items add column if not exists sale_id integer;
   alter table public.direct_sale_items add column if not exists product_id integer;
+  alter table public.direct_sale_items add column if not exists product_name text;
   alter table public.direct_sale_items add column if not exists qty integer;
   alter table public.direct_sale_items add column if not exists price numeric(15,2);
 exception when duplicate_column then null; end $$;
@@ -4116,10 +4118,11 @@ begin
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
-    insert into public.direct_sale_items (sale_id, product_id, qty, price)
+    insert into public.direct_sale_items (sale_id, product_id, product_name, qty, price)
     values (
       v_id,
       nullif(btrim(coalesce(v_item->>'product_id', '')), '')::integer,
+      nullif(btrim(coalesce(v_item->>'product_name', '')), ''),
       (v_item->>'qty')::integer,
       coalesce((v_item->>'price')::numeric, 0)
     );

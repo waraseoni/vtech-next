@@ -149,7 +149,7 @@ function MonthlySalesContent({ initial }: Props) {
           client_name: client
             ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
             : "Walk-in",
-          product_name: product?.name || tp.product_name || "Unknown",
+          product_name: tp.product_name || product?.name || "Unknown",
           price: tp.price || 0,
           qty: tp.qty || 1,
           total: (tp.price || 0) * (tp.qty || 1),

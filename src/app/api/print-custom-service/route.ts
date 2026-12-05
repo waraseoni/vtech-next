@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
       ...(await fetchAll(
         supabase
           .from("transaction_services")
-          .select("service_id, price, transaction_id")
+          .select("service_id, service_name, price, transaction_id")
           .in("transaction_id", txnIds.slice(i, i + 500))
       ))
     );
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
       client_name: client
         ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
         : "Walk-in",
-      service_name: service?.name || "Unknown",
+      service_name: ts.service_name || service?.name || "Unknown",
       description: service?.description || null,
       price: ts.price || 0,
     });

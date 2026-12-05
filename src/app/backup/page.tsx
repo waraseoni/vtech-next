@@ -136,7 +136,7 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     // `place` (display path) retained.
     "purchase_order_id",
   ],
-  direct_sale_items: ["id", "sale_id", "product_id", "qty", "price"],
+  direct_sale_items: ["id", "sale_id", "product_id", "product_name", "qty", "price"],
   suppliers: [
     "id",
     "name",

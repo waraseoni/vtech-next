@@ -122,7 +122,7 @@ function CustomSalesContent({ initial }: Props) {
       const { data: tpData } = txnIds.length
         ? await supabase
             .from("transaction_products")
-            .select("transaction_id, product_id, price, qty")
+            .select("transaction_id, product_id, product_name, price, qty")
             .in("transaction_id", txnIds)
         : { data: [] };
 
@@ -147,7 +147,7 @@ function CustomSalesContent({ initial }: Props) {
           client_name: client
             ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
             : "Walk-in",
-          product_name: product?.name || "Unknown",
+          product_name: tp.product_name || product?.name || "Unknown",
           price: tp.price || 0,
           qty: tp.qty || 1,
           total: (tp.price || 0) * (tp.qty || 1),

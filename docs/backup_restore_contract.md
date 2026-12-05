@@ -199,6 +199,7 @@ Last synced: 4 Dec 2026 · Source: `supabase/migrations/*.sql`
 - `direct_sale_items.id`
 - `direct_sale_items.price`
 - `direct_sale_items.product_id`
+- `direct_sale_items.product_name`
 - `direct_sale_items.qty`
 - `direct_sale_items.sale_id`
 - `direct_sales.client_id`

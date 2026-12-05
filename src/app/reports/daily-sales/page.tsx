@@ -137,7 +137,7 @@ export default function DailySalesReportPage() {
       // Step 2: Get products for those transactions
       const { data: tpData, error: tpErr } = await supabase
         .from("transaction_products")
-        .select("transaction_id, product_id, price, qty")
+        .select("transaction_id, product_id, product_name, price, qty")
         .in("transaction_id", txIds);
       if (tpErr) throw tpErr;
 
@@ -169,7 +169,7 @@ export default function DailySalesReportPage() {
         const client = clientMap.get(tx?.client_name);
         return {
           id: i,
-          product_name: prod?.name || "Unknown",
+          product_name: item.product_name || prod?.name || "Unknown",
           price: item.price,
           qty: item.qty,
           transaction_code: tx?.code || "",

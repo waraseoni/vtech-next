@@ -133,7 +133,7 @@ export async function GET(request: NextRequest) {
 
   const { data: svcData } = await supabase
     .from("transaction_services")
-    .select("service_id, price")
+    .select("service_id, service_name, price")
     .eq("transaction_id", txn.id);
 
   const serviceIds = (svcData || []).map((s) => s.service_id).filter(Boolean);
@@ -150,7 +150,7 @@ export async function GET(request: NextRequest) {
   }
 
   const services = (svcData || []).map((s) => ({
-    service_name: serviceNames[s.service_id] || "Unknown",
+    service_name: s.service_name || serviceNames[s.service_id] || "Unknown",
     price: s.price,
   }));
 

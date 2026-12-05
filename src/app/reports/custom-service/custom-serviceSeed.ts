@@ -36,9 +36,9 @@ export async function fetchCustomServiceSeed(
   const { data: tsData } = txnIds.length
     ? await supabase
         .from("transaction_services")
-        .select("service_id, price, transaction_id")
+        .select("service_id, service_name, price, transaction_id")
         .in("transaction_id", txnIds)
-    : { data: [] as { service_id: number; price: number; transaction_id: number }[] };
+    : { data: [] as { service_id: number; service_name?: string | null; price: number; transaction_id: number }[] };
 
   const { data: clients } = await supabase
     .from("client_list")
@@ -61,7 +61,7 @@ export async function fetchCustomServiceSeed(
       client_name: client
         ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
         : "Walk-in",
-      service_name: service?.name || "Unknown",
+      service_name: ts.service_name || service?.name || "Unknown",
       description: service?.description || null,
       price: ts.price || 0,
     });
