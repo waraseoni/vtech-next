@@ -43,6 +43,7 @@ export async function GET(request: NextRequest) {
   const tsData = [] as {
     transaction_id: number;
     service_id: number;
+    service_name?: string | null;
     price: number;
   }[];
   for (let i = 0; i < txnIds.length; i += 500) {
