@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.95.2](https://github.com/waraseoni/vtech-next/compare/v1.95.1...v1.95.2) (2026-12-05)
+
+### Bug Fixes
+
+* **direct-sales:** persist product_name snapshot in save_direct_sale RPC ([3ff4dba](https://github.com/waraseoni/vtech-next/commit/3ff4dbab471ad5553ddb4952b89c728406533535))
+
 ## [1.95.1](https://github.com/waraseoni/vtech-next/compare/v1.95.0...v1.95.1) (2026-12-05)
 
 ### Bug Fixes
