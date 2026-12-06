@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.95.3](https://github.com/waraseoni/vtech-next/compare/v1.95.2...v1.95.3) (2026-12-06)
+
+### Bug Fixes
+
+* **history:** close remaining snapshot-first product name gaps ([7878b4e](https://github.com/waraseoni/vtech-next/commit/7878b4e690d73b0a136d35dcafff66c2a467c1ee))
+
 ## [1.95.2](https://github.com/waraseoni/vtech-next/compare/v1.95.1...v1.95.2) (2026-12-05)
 
 ### Bug Fixes
