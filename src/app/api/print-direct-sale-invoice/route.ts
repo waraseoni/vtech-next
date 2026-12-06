@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStaff } from "@/lib/api-auth";
 import { getPrintShop, qrDataUrl } from "@/lib/print-shop";
 import { printHtmlResponse } from "@/lib/print-html";
+import { resolveSnapshotName } from "@/lib/snapshotName";
 
 const supabase = getAdminSupabase();
 
@@ -145,10 +146,13 @@ export async function GET(request: NextRequest) {
   // ── Fetch HSN/SAC codes for sold products ──────────────────────────────────
   const prodIds = [...new Set((items || []).map((it) => it.product_id).filter(Boolean))];
   const { data: prodRows } = prodIds.length
-    ? await supabase.from("product_list").select("id, hsn").in("id", prodIds)
+    ? await supabase.from("product_list").select("id, name, hsn").in("id", prodIds)
     : { data: [] };
   const hsnMap: Record<number, string> = Object.fromEntries(
     (prodRows || []).map((p) => [p.id, p.hsn])
+  );
+  const nameMap: Record<number, string> = Object.fromEntries(
+    (prodRows || []).filter((p) => p.name).map((p) => [p.id, p.name])
   );
 
   const clientName = client
@@ -161,7 +165,7 @@ export async function GET(request: NextRequest) {
   const staffName = staff ? `${staff.firstname} ${staff.lastname}`.trim() : "Unknown";
 
   const saleItems = (items || []).map((it) => ({
-    product_name: it.product_name,
+    product_name: resolveSnapshotName(it.product_name, nameMap[it.product_id]),
     hsn: hsnMap[it.product_id] || "—",
     qty: it.qty,
     price: it.price,

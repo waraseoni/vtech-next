@@ -9,6 +9,7 @@
  */
 
 import { fetchAll, pageAll } from "./fetch-all";
+import { resolveSnapshotName } from "./snapshotName";
 
 type SupabaseLike = { from: (table: string) => any };
 type Row = Record<string, any>;
@@ -263,7 +264,7 @@ export async function fetchLedgerData(
     const saleItems = await fetchAllRows(
       supabase
         .from("direct_sale_items")
-        .select("sale_id, product_id, qty, price")
+        .select("sale_id, product_id, product_name, qty, price")
         .in("sale_id", allSaleIds.slice(i, i + 500))
     );
     saleItems?.forEach((item) => {
@@ -302,7 +303,13 @@ export async function fetchLedgerData(
       total_amount: Number(s.total_amount) || 0,
       date_created: s.date_created,
       client_id: null,
-      product_name: prod?.name || (items.length > 1 ? "Multiple Items" : null),
+      product_name: firstItem
+        ? resolveSnapshotName(
+            firstItem.product_name,
+            prod?.name,
+            items.length > 1 ? "Multiple Items" : ""
+          ) || null
+        : null,
       quantity: firstItem?.qty || null,
       unit_price: firstItem?.price ? Number(firstItem.price) : null,
     };
@@ -321,7 +328,13 @@ export async function fetchLedgerData(
       client_id: s.client_id,
       client_firstname: client?.firstname || "",
       client_lastname: client?.lastname || "",
-      product_name: prod?.name || (items.length > 1 ? "Multiple Items" : null),
+      product_name: firstItem
+        ? resolveSnapshotName(
+            firstItem.product_name,
+            prod?.name,
+            items.length > 1 ? "Multiple Items" : ""
+          ) || null
+        : null,
       quantity: firstItem?.qty || null,
       unit_price: firstItem?.price ? Number(firstItem.price) : null,
     };

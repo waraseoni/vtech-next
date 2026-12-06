@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServerUser } from "@/lib/api-auth";
+import { fetchMissingProductNameMap, resolveSnapshotName } from "@/lib/snapshotName";
 
 /**
  * Direct-sale form ke masters (clients, mechanics, products + stock) ka neutral
@@ -129,22 +130,17 @@ export async function fetchSaleFormSeed(
 
     const { data: itemRows, error: itemErr } = await supabase
       .from("direct_sale_items")
-      .select("product_id, qty, price")
+      .select("product_id, product_name, qty, price")
       .eq("sale_id", saleId);
     if (itemErr) throw itemErr;
 
-    const items = (itemRows || []) as { product_id: number; qty: number; price: number }[];
-    const productIds = [...new Set(items.map((i) => i.product_id))];
-    const pMap = new Map<number, string>();
-    if (productIds.length) {
-      const { data: pNames } = await supabase
-        .from("product_list")
-        .select("id, name")
-        .in("id", productIds);
-      (pNames || []).forEach((p: Record<string, unknown>) =>
-        pMap.set(Number(p.id), String(p.name))
-      );
-    }
+    const items = (itemRows || []) as {
+      product_id: number;
+      product_name?: string | null;
+      qty: number;
+      price: number;
+    }[];
+    const pMap = await fetchMissingProductNameMap(supabase, items);
 
     seed.sale = {
       row: sale as Record<string, unknown>,
@@ -154,7 +150,11 @@ export async function fetchSaleFormSeed(
       remarks: (sale.remarks as string | null) ?? null,
       items: items.map((i) => ({
         product_id: i.product_id,
-        product_name: pMap.get(i.product_id) || "Unknown Product",
+        product_name: resolveSnapshotName(
+          i.product_name,
+          pMap.get(i.product_id),
+          "Unknown Product"
+        ),
         qty: i.qty,
         price: i.price,
         original_qty: i.qty,

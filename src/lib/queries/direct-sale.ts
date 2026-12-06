@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { fetchMissingProductNameMap, resolveSnapshotName } from "@/lib/snapshotName";
 
 export interface SaleItem {
   id: number;
@@ -65,7 +66,10 @@ export async function fetchDirectSale(saleId: number): Promise<Sale> {
           .eq("id", sd.last_edited_by)
           .single()
       : Promise.resolve({ data: null }),
-    supabase.from("direct_sale_items").select("id, product_id, qty, price").eq("sale_id", saleId),
+    supabase
+      .from("direct_sale_items")
+      .select("id, product_id, product_name, qty, price")
+      .eq("sale_id", saleId),
   ]);
 
   const c = clientRes.data;
@@ -78,18 +82,17 @@ export async function fetchDirectSale(saleId: number): Promise<Sale> {
         ? `${editorRes.data.firstname} ${editorRes.data.lastname}`
         : null;
 
-  const productIds = (itemsRes.data || []).map((i) => i.product_id);
-  const pMap = new Map<number, string>();
-  if (productIds.length) {
-    const { data: prods } = await supabase
-      .from("product_list")
-      .select("id, name")
-      .in("id", productIds);
-    prods?.forEach((p) => pMap.set(p.id, p.name));
-  }
-  const items: SaleItem[] = (itemsRes.data || []).map((i) => ({
+  const itemRows = (itemsRes.data || []) as {
+    id: number;
+    product_id: number;
+    product_name?: string | null;
+    qty: number;
+    price: number;
+  }[];
+  const pMap = await fetchMissingProductNameMap(supabase, itemRows);
+  const items: SaleItem[] = itemRows.map((i) => ({
     ...i,
-    product_name: pMap.get(i.product_id) || "Unknown",
+    product_name: resolveSnapshotName(i.product_name, pMap.get(i.product_id)),
     total: i.qty * i.price,
   }));
 

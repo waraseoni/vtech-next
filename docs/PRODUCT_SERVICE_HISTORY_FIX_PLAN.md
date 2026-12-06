@@ -1,7 +1,7 @@
 # Product/Service History Consistency — Fix Plan
 
 > Created: 2026-12-05
-> Status: **Plan only — implementation not started**
+> Status: **Phase 1 & Phase 2 implemented** (`ef68ba4d`, `3ff4dbab`, + gap fixes in `docs/plans/snapshot_history_gaps_fix_plan_2026-12-06.md`); Phase 3/4/5 pending owner decisions.
 > Scope: purane jobs/sales ke naam/HSN ko snapshot-first banana (totals
 > already safe), direct-sale product name snapshot, aur valuation-report
 > semantics decisions.

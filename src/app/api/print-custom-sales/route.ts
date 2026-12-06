@@ -5,6 +5,7 @@ import { requireStaff } from "@/lib/api-auth";
 import { escHtml, getPrintShop } from "@/lib/print-shop";
 import { fetchAll } from "@/lib/fetch-all";
 import { printHtmlResponse } from "@/lib/print-html";
+import { resolveSnapshotName } from "@/lib/snapshotName";
 
 const supabase = getAdminSupabase();
 
@@ -86,7 +87,7 @@ export async function GET(request: NextRequest) {
       client_name: client
         ? [client.firstname, client.middlename, client.lastname].filter(Boolean).join(" ")
         : "Walk-in",
-      product_name: product?.name || tp.product_name || "Unknown",
+      product_name: resolveSnapshotName(tp.product_name, product?.name),
       price: tp.price || 0,
       qty: tp.qty || 1,
       total: (tp.price || 0) * (tp.qty || 1),

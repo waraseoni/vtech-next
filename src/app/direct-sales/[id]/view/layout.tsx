@@ -4,6 +4,7 @@ import PageLoader from "@/components/PageLoader";
 import { SeedStream } from "@/components/SeedStream";
 import { fetchStaffSeedData, requireStaffSeedAuth } from "@/lib/server-seed";
 import { ServerSeedProvider } from "@/app/components/ServerSeed";
+import { fetchMissingProductNameMap, resolveSnapshotName } from "@/lib/snapshotName";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,10 @@ async function fetchInvoiceSeed(
           .eq("id", sd.last_edited_by)
           .single()
       : Promise.resolve({ data: null }),
-    supabase.from("direct_sale_items").select("id, product_id, qty, price").eq("sale_id", saleId),
+    supabase
+      .from("direct_sale_items")
+      .select("id, product_id, product_name, qty, price")
+      .eq("sale_id", saleId),
   ]);
 
   const c = clientRes.data;
@@ -88,19 +92,11 @@ async function fetchInvoiceSeed(
     qty: number;
     price: number;
   }[];
-  const productIds = itemRows.map((i) => i.product_id);
-  const pMap = new Map<number, string>();
-  if (productIds.length) {
-    const { data: prods } = await supabase
-      .from("product_list")
-      .select("id, name")
-      .in("id", productIds);
-    (prods || []).forEach((p: Record<string, unknown>) => pMap.set(Number(p.id), String(p.name)));
-  }
+  const pMap = await fetchMissingProductNameMap(supabase, itemRows);
 
   const items: DirectSaleInvoiceItem[] = itemRows.map((i) => ({
     ...i,
-    product_name: i.product_name || pMap.get(i.product_id) || "Unknown",
+    product_name: resolveSnapshotName(i.product_name, pMap.get(i.product_id)),
     total: i.qty * i.price,
   }));
 

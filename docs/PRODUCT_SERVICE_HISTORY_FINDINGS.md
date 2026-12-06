@@ -5,7 +5,7 @@
 > karein, to purane jobs aur sales ke **total, naam aur reports** par kya asar
 > padta hai — aur kahan fix zaroori hai.
 >
-> Companion plan: `docs/PRODUCT_SERVICE_HISTORY_FIX_PLAN.md`
+> Companion plan: `docs/PRODUCT_SERVICE_HISTORY_FIX_PLAN.md` (Phase 1 & 2 implemented; follow-up snapshot gaps resolved in `docs/plans/snapshot_history_gaps_fix_plan_2026-12-06.md`).
 >
 > **Read `docs/DATA_MIGRATION_NOTES.md` before any DB work** (AGENTS.md rule).
 
