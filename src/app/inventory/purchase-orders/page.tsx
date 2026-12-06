@@ -178,10 +178,9 @@ export default function PurchaseOrdersPage() {
           .select("id, name, cost_price, price")
           .in("id", [...new Set((itRes || []).map((i) => i.product_id))]);
         const prodMap = new Map(
-          (prodRes || []).map((p: { id: number; name: string; cost_price: number; price: number }) => [
-            p.id,
-            p,
-          ])
+          (prodRes || []).map(
+            (p: { id: number; name: string; cost_price: number; price: number }) => [p.id, p]
+          )
         );
         (itRes || []).forEach((i) => {
           const list = itemMap.get(i.purchase_order_id) || [];

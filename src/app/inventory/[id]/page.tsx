@@ -238,9 +238,7 @@ export default function ProductDetailPage() {
       // Supplier names for stock-in rows (purchase history surface)
       const supIds = [
         ...new Set(
-          stockInData
-            .map((r: { supplier_id?: number | null }) => r.supplier_id)
-            .filter(Boolean)
+          stockInData.map((r: { supplier_id?: number | null }) => r.supplier_id).filter(Boolean)
         ),
       ] as number[];
       const supplierNames = new Map<number, string>();
@@ -380,10 +378,7 @@ export default function ProductDetailPage() {
   const stockIn = useMemo(() => data?.stockIn ?? [], [data]);
   const stockOut = useMemo(() => data?.stockOut ?? [], [data]);
   const poCodes = useMemo(() => data?.poCodes ?? new Map<number, string>(), [data]);
-  const supplierNames = useMemo(
-    () => data?.supplierNames ?? new Map<number, string>(),
-    [data]
-  );
+  const supplierNames = useMemo(() => data?.supplierNames ?? new Map<number, string>(), [data]);
   const productLocations = useMemo(() => data?.productLocations ?? [], [data]);
   // Latest stock-in row with a real purchase cost (stock_date desc already ordered)
   const lastPurchase = useMemo(
