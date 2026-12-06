@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.96.0](https://github.com/waraseoni/vtech-next/compare/v1.95.3...v1.96.0) (2026-12-06)
+
+### Features
+
+* **inventory:** PO receive price prefill + purchase history surface (Phase 1) ([8201e71](https://github.com/waraseoni/vtech-next/commit/8201e71729aa02616b3548b3356b380164d7f54f))
+
 ## [1.95.3](https://github.com/waraseoni/vtech-next/compare/v1.95.2...v1.95.3) (2026-12-06)
 
 ### Bug Fixes
