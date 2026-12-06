@@ -24,6 +24,8 @@ export type InventoryDetailStockIn = {
   stock_date: string;
   supplier_id?: number | null;
   purchase_order_id?: number | null;
+  purchase_cost: number;
+  courier_charges?: number;
 };
 
 export type InventoryDetailStockOut = {
@@ -51,6 +53,7 @@ export type InventoryDetailSeed = {
     productLocations: { id: number; zone: string; rack: string; bin: string; box: string }[];
     stockIn: InventoryDetailStockIn[];
     poCodes: Map<number, string>;
+    supplierNames: Map<number, string>;
     stockOut: InventoryDetailStockOut[];
     stats: {
       totalIn: number;
@@ -132,6 +135,16 @@ export async function fetchInventoryDetailSeed(
       .select("id, po_code")
       .in("id", poIds);
     (poRows || []).forEach((r) => poCodes.set(r.id, r.po_code));
+  }
+
+  // Supplier names for stock-in rows (purchase history surface)
+  const supIds = [
+    ...new Set(stockInData.map((r) => r.supplier_id).filter((id): id is number => Boolean(id))),
+  ];
+  const supplierNames = new Map<number, string>();
+  if (supIds.length) {
+    const { data: supRows } = await supabase.from("suppliers").select("id, name").in("id", supIds);
+    (supRows || []).forEach((r) => supplierNames.set(r.id, r.name));
   }
 
   const jobItems = (jobRes.data || []) as {
@@ -233,6 +246,7 @@ export async function fetchInventoryDetailSeed(
       productLocations: mappedLocs,
       stockIn: stockInData,
       poCodes,
+      supplierNames,
       stockOut: allOut,
       stats: {
         totalIn,

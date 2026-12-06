@@ -103,7 +103,9 @@ export default function PurchaseOrderDetailPage() {
   const [po, setPo] = useState<PODetail | null>(null);
   const [supplierName, setSupplierName] = useState<string | null>(null);
   const [personName, setPersonName] = useState<string | null>(null);
-  const [items, setItems] = useState<Array<POItemRow & { product_name: string }>>([]);
+  const [items, setItems] = useState<
+    Array<POItemRow & { product_name: string; master_cost: number; master_sell: number }>
+  >([]);
   const [acting, setActing] = useState(false);
   const [firmName, setFirmName] = useState("");
   const [firmMobile, setFirmMobile] = useState("");
@@ -187,11 +189,15 @@ export default function PurchaseOrderDetailPage() {
     const person = (pRes.data as { name: string } | null)?.name || null;
     const itemRows = (itRes.data || []) as POItemRow[];
 
-    let prodMap = new Map<number, string>();
+    type ProdRow = { id: number; name: string; cost_price: number; price: number };
+    let prodMap = new Map<number, ProdRow>();
     if (itemRows.length) {
       const pIds = [...new Set(itemRows.map((i) => i.product_id))];
-      const { data: prods } = await supabase.from("product_list").select("id, name").in("id", pIds);
-      prodMap = new Map((prods || []).map((p) => [p.id, p.name]));
+      const { data: prods } = await supabase
+        .from("product_list")
+        .select("id, name, cost_price, price")
+        .in("id", pIds);
+      prodMap = new Map((prods || []).map((p: ProdRow) => [p.id, p]));
     }
 
     setPo(header);
@@ -199,7 +205,15 @@ export default function PurchaseOrderDetailPage() {
     setSupplierPhone(supPhone);
     setPersonName(person);
     setItems(
-      itemRows.map((i) => ({ ...i, product_name: prodMap.get(i.product_id) || `#${i.product_id}` }))
+      itemRows.map((i) => {
+        const prod = prodMap.get(i.product_id);
+        return {
+          ...i,
+          product_name: prod?.name || `#${i.product_id}`,
+          master_cost: Number(prod?.cost_price) || 0,
+          master_sell: Number(prod?.price) || 0,
+        };
+      })
     );
 
     // Firm info
@@ -242,15 +256,25 @@ export default function PurchaseOrderDetailPage() {
     };
   }, [fetchPO]);
 
-  // Initialize receive defaults when modal opens
+  // Initialize receive defaults when modal opens.
+  // Price fields product master (cost_price / price) se prefill hote hain —
+  // adhiktar supplier same cost par bhejta hai; alag ho to user override kare.
   useEffect(() => {
     if (showReceive) {
       const qtys: Record<number, number> = {};
+      const costs: Record<number, { unit_cost: number; sell_price: number }> = {};
       items.forEach((i) => {
-        qtys[i.product_id] = Math.max(0, i.qty_ordered - i.qty_received);
+        const outstanding = Math.max(0, i.qty_ordered - i.qty_received);
+        qtys[i.product_id] = outstanding;
+        if (outstanding > 0 && (i.master_cost > 0 || i.master_sell > 0)) {
+          costs[i.product_id] = {
+            unit_cost: i.master_cost,
+            sell_price: i.master_sell,
+          };
+        }
       });
       setReceiveQtys(qtys);
-      setReceiveCosts({});
+      setReceiveCosts(costs);
       setReceiveExpenses(0);
       setReceiveFreightPayer(po?.freight_paid_by === "supplier" ? "supplier" : "us");
       setAllowUnpriced(false);
@@ -881,7 +905,7 @@ export default function PurchaseOrderDetailPage() {
                     Receive Stock
                   </h3>
                   <p className="text-[10px] text-muted-2 font-bold mt-0.5 uppercase tracking-wider">
-                    Enter qty, purchase price &amp; sell price
+                    Prices pre-filled from product master — edit if changed
                   </p>
                 </div>
               </div>
@@ -1016,6 +1040,14 @@ export default function PurchaseOrderDetailPage() {
                             placeholder="Supplier price"
                             className="w-full px-3 py-2 bg-panel border border-app text-app-2 rounded-lg outline-none focus:border-emerald-500/60 text-sm"
                           />
+                          {item.master_cost > 0 && (
+                            <p className="mt-1 text-[9px] text-muted-2">
+                              Product master: ₹{item.master_cost.toFixed(2)}
+                              {uc > 0 && Math.abs(uc - item.master_cost) > 0.001 && (
+                                <span className="text-amber-400 font-bold"> · changed</span>
+                              )}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <label className="block text-[9px] font-extrabold uppercase tracking-widest text-muted-2 mb-1">

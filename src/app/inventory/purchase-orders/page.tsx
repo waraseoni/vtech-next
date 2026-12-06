@@ -65,6 +65,8 @@ interface POItem {
   qty_ordered: number;
   qty_received: number;
   unit_cost: number;
+  master_cost: number;
+  master_sell: number;
 }
 
 interface DraftItem {
@@ -173,18 +175,26 @@ export default function PurchaseOrdersPage() {
           );
         const { data: prodRes } = await supabase
           .from("product_list")
-          .select("id, name")
+          .select("id, name, cost_price, price")
           .in("id", [...new Set((itRes || []).map((i) => i.product_id))]);
-        const prodMap = new Map((prodRes || []).map((p) => [p.id, p.name]));
+        const prodMap = new Map(
+          (prodRes || []).map((p: { id: number; name: string; cost_price: number; price: number }) => [
+            p.id,
+            p,
+          ])
+        );
         (itRes || []).forEach((i) => {
           const list = itemMap.get(i.purchase_order_id) || [];
+          const prod = prodMap.get(i.product_id);
           list.push({
             id: i.id,
             product_id: i.product_id,
-            product_name: prodMap.get(i.product_id) || `#${i.product_id}`,
+            product_name: prod?.name || `#${i.product_id}`,
             qty_ordered: i.qty_ordered,
             qty_received: i.qty_received,
             unit_cost: i.unit_cost,
+            master_cost: Number(prod?.cost_price) || 0,
+            master_sell: Number(prod?.price) || 0,
           });
           itemMap.set(i.purchase_order_id, list);
         });
@@ -1354,7 +1364,20 @@ function ReceiveStockModal({
     });
     return init;
   });
-  const [costs, setCosts] = useState<Record<number, { unit_cost: number; sell_price: number }>>({});
+  // Product master (cost_price / price) se prefill — adhiktar supplier same
+  // cost par bhejta hai; alag ho to user override kare.
+  const [costs, setCosts] = useState<Record<number, { unit_cost: number; sell_price: number }>>(
+    () => {
+      const init: Record<number, { unit_cost: number; sell_price: number }> = {};
+      target.items.forEach((i) => {
+        const outstanding = Math.max(0, i.qty_ordered - i.qty_received);
+        if (outstanding > 0 && (i.master_cost > 0 || i.master_sell > 0)) {
+          init[i.product_id] = { unit_cost: i.master_cost, sell_price: i.master_sell };
+        }
+      });
+      return init;
+    }
+  );
   const [expenses, setExpenses] = useState(0);
   const [freightPaidBy, setFreightPaidBy] = useState<FreightPayer>(
     target.freight_paid_by === "supplier" ? "supplier" : "us"
@@ -1391,7 +1414,7 @@ function ReceiveStockModal({
                 Receive Stock — {target.po_code}
               </h3>
               <p className="text-[10px] text-muted-2 font-bold mt-0.5 uppercase tracking-wider">
-                Enter qty, purchase price &amp; sell price per item
+                Prices pre-filled from product master — edit if changed
               </p>
             </div>
           </div>
@@ -1523,6 +1546,14 @@ function ReceiveStockModal({
                         placeholder="Supplier price"
                         className="w-full px-3 py-2 bg-panel border border-app text-app-2 rounded-lg outline-none focus:border-emerald-500/60 text-sm"
                       />
+                      {item.master_cost > 0 && (
+                        <p className="mt-1 text-[9px] text-muted-2">
+                          Product master: ₹{item.master_cost.toFixed(2)}
+                          {uc > 0 && Math.abs(uc - item.master_cost) > 0.001 && (
+                            <span className="text-amber-400 font-bold"> · changed</span>
+                          )}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-[9px] font-extrabold uppercase tracking-widest text-muted-2 mb-1">

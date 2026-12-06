@@ -16,6 +16,8 @@ export type PurchaseOrdersItem = {
   qty_ordered: number;
   qty_received: number;
   unit_cost: number;
+  master_cost: number;
+  master_sell: number;
 };
 
 export type PurchaseOrdersPO = {
@@ -97,18 +99,26 @@ export async function fetchPurchaseOrdersSeed(
       );
     const { data: prodRes } = await supabase
       .from("product_list")
-      .select("id, name")
+      .select("id, name, cost_price, price")
       .in("id", [...new Set((itRes || []).map((i) => i.product_id))]);
-    const prodMap = new Map((prodRes || []).map((p) => [p.id, p.name]));
+    const prodMap = new Map(
+      (prodRes || []).map((p: { id: number; name: string; cost_price: number; price: number }) => [
+        p.id,
+        p,
+      ])
+    );
     (itRes || []).forEach((i) => {
       const list = itemMap.get(i.purchase_order_id) || [];
+      const prod = prodMap.get(i.product_id);
       list.push({
         id: i.id,
         product_id: i.product_id,
-        product_name: prodMap.get(i.product_id) || `#${i.product_id}`,
+        product_name: prod?.name || `#${i.product_id}`,
         qty_ordered: i.qty_ordered,
         qty_received: i.qty_received,
         unit_cost: i.unit_cost,
+        master_cost: Number(prod?.cost_price) || 0,
+        master_sell: Number(prod?.price) || 0,
       });
       itemMap.set(i.purchase_order_id, list);
     });

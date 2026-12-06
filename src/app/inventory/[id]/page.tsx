@@ -63,6 +63,8 @@ interface StockIn {
   stock_date: string;
   supplier_id?: number | null;
   purchase_order_id?: number | null;
+  purchase_cost: number;
+  courier_charges?: number;
 }
 
 interface StockOut {
@@ -233,6 +235,25 @@ export default function ProductDetailPage() {
         );
       }
 
+      // Supplier names for stock-in rows (purchase history surface)
+      const supIds = [
+        ...new Set(
+          stockInData
+            .map((r: { supplier_id?: number | null }) => r.supplier_id)
+            .filter(Boolean)
+        ),
+      ] as number[];
+      const supplierNames = new Map<number, string>();
+      if (supIds.length) {
+        const { data: supRows } = await supabase
+          .from("suppliers")
+          .select("id, name")
+          .in("id", supIds);
+        (supRows || []).forEach((r: { id: number; name: string }) =>
+          supplierNames.set(r.id, r.name)
+        );
+      }
+
       const jobItems = jobRes.data || [];
       const saleItems = saleRes.data || [];
 
@@ -334,6 +355,7 @@ export default function ProductDetailPage() {
         productLocations: mappedLocs,
         stockIn: stockInData,
         poCodes,
+        supplierNames,
         stockOut: allOut,
         stats: { totalIn, totalSold, available, revenue, stockValue: stockVal },
       };
@@ -358,7 +380,16 @@ export default function ProductDetailPage() {
   const stockIn = useMemo(() => data?.stockIn ?? [], [data]);
   const stockOut = useMemo(() => data?.stockOut ?? [], [data]);
   const poCodes = useMemo(() => data?.poCodes ?? new Map<number, string>(), [data]);
+  const supplierNames = useMemo(
+    () => data?.supplierNames ?? new Map<number, string>(),
+    [data]
+  );
   const productLocations = useMemo(() => data?.productLocations ?? [], [data]);
+  // Latest stock-in row with a real purchase cost (stock_date desc already ordered)
+  const lastPurchase = useMemo(
+    () => stockIn.find((s) => (s.purchase_cost || 0) > 0) || null,
+    [stockIn]
+  );
   const stats = data?.stats ?? {
     totalIn: 0,
     totalSold: 0,
@@ -610,6 +641,16 @@ export default function ProductDetailPage() {
                     {product.cost_price > 0 && (
                       <span className="flex items-center gap-1 text-[10px] font-bold text-muted">
                         Cost: ₹{product.cost_price.toLocaleString("en-IN")}
+                      </span>
+                    )}
+                    {lastPurchase && (
+                      <span
+                        className="flex items-center gap-1 text-[10px] font-bold text-sky-400"
+                        title={`Last purchase: ₹${lastPurchase.purchase_cost.toFixed(2)} on ${fmtDate(lastPurchase.stock_date)}${supplierNames.get(lastPurchase.supplier_id || 0) ? ` from ${supplierNames.get(lastPurchase.supplier_id || 0)}` : ""}`}
+                      >
+                        <ShoppingCart size={9} /> Last purchase: ₹
+                        {lastPurchase.purchase_cost.toLocaleString("en-IN")} ·{" "}
+                        {fmtDate(lastPurchase.stock_date)}
                       </span>
                     )}
                     {product.cost_price > 0 && product.price > 0 && (
@@ -1038,11 +1079,24 @@ export default function ProductDetailPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-app">
-                    {["#", "Date", "Quantity", "Place", "Actions"].map((h, i) => (
+                    {[
+                      "#",
+                      "Date",
+                      "Qty",
+                      "Purchase Cost",
+                      "Line Total",
+                      "Supplier",
+                      "Place / PO",
+                      "Actions",
+                    ].map((h, i) => (
                       <th
                         key={h}
                         className={`px-5 py-3 text-[10px] font-extrabold uppercase tracking-wider text-muted-2 ${
-                          i === 2 ? "text-right" : i === 4 ? "text-center" : "text-left"
+                          i === 2 || i === 3 || i === 4
+                            ? "text-right"
+                            : i === 7
+                              ? "text-center"
+                              : "text-left"
                         }`}
                       >
                         {h}
@@ -1067,6 +1121,36 @@ export default function ProductDetailPage() {
                       <td className="px-5 py-3 text-right">
                         <span className="text-xl font-black text-blue-400">{s.quantity}</span>
                         <span className="text-muted-2 text-xs ml-1">units</span>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {s.purchase_cost > 0 ? (
+                          <span className="text-app-2 text-xs font-bold">
+                            ₹{s.purchase_cost.toFixed(2)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-2 text-xs">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {s.purchase_cost > 0 ? (
+                          <span className="text-emerald-400 text-xs font-bold">
+                            ₹
+                            {(s.quantity * s.purchase_cost).toLocaleString("en-IN", {
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        ) : (
+                          <span className="text-muted-2 text-xs">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3">
+                        {s.supplier_id && supplierNames.get(s.supplier_id) ? (
+                          <span className="text-app-2 text-xs font-medium">
+                            {supplierNames.get(s.supplier_id)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-2 text-xs">—</span>
+                        )}
                       </td>
                       <td className="px-5 py-3">
                         <div className="flex flex-col gap-1">
@@ -1108,7 +1192,7 @@ export default function ProductDetailPage() {
                   ))}
                   {stockIn.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-16 text-center">
+                      <td colSpan={8} className="py-16 text-center">
                         <ArrowDownToLine size={28} className="mx-auto text-app mb-2" />
                         <p className="text-muted-2 text-sm font-bold">No stock entries yet</p>
                         <button
@@ -1137,7 +1221,14 @@ export default function ProductDetailPage() {
                         {stats.totalIn}{" "}
                         <span className="text-muted-2 font-bold text-xs">total units</span>
                       </td>
-                      <td colSpan={2} />
+                      <td className="px-5 py-2.5 text-right font-black text-emerald-400">
+                        ₹
+                        {stockIn
+                          .reduce((s, r) => s + r.quantity * (r.purchase_cost || 0), 0)
+                          .toLocaleString("en-IN", { maximumFractionDigits: 2 })}{" "}
+                        <span className="text-muted-2 font-bold text-xs">stock cost</span>
+                      </td>
+                      <td colSpan={4} />
                     </tr>
                   </tfoot>
                 )}
