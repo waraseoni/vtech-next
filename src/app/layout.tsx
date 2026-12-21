@@ -79,6 +79,11 @@ const BOOT_GUARD = `(function(){
     if(t.tagName==="SCRIPT"||(t.tagName==="LINK"&&/stylesheet|modulepreload/i.test(t.rel||"")))go();
   },true);
   window.setTimeout(function(){if(!window.__VTECH_BOOTED__)go();},15000);
+  document.addEventListener("click",function(e){
+    if(window.__VTECH_PUBLIC_SHELL_READY__)return;
+    var t=e&&e.target&&e.target.closest&&e.target.closest("[data-public-menu-toggle]");
+    if(t)window.__VTECH_MENU_PENDING__=!window.__VTECH_MENU_PENDING__;
+  },true);
 })();`;
 
 // ─── Theme Boot (pre-paint) ──────────────────────────────────────────────────

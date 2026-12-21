@@ -331,6 +331,10 @@ export function useNavbarSearch() {
     setQuery("");
     setResults([]);
     setOpen(false);
+    // Mobile par result select karte hi keyboard band ho jaye (RootClient mount rehta hai).
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     router.push(href);
   };
 

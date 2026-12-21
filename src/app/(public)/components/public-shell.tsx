@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -115,6 +115,7 @@ export function PublicShell({
   const [qrOpen, setQrOpen] = useState(false);
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [openState, setOpenState] = useState<BusinessOpenState | null>(null);
+  const prevPathnameRef = useRef(pathname);
 
   const services = getServiceList(content);
   const { brand, contact, footer } = content;
@@ -182,8 +183,28 @@ export function PublicShell({
     return () => window.clearInterval(timer);
   }, [content]);
 
-  // Route change → close menu (rAF callback ke andar setState).
+  // Pre-hydration tap buffer: slow mobile load par user hydration se pehle ☰ tap
+  // kare to mount hote hi menu khul jaye (click zaya na ho).
   useEffect(() => {
+    const win = window as Window & {
+      __VTECH_PUBLIC_SHELL_READY__?: boolean;
+      __VTECH_MENU_PENDING__?: boolean;
+    };
+    win.__VTECH_PUBLIC_SHELL_READY__ = true;
+    if (win.__VTECH_MENU_PENDING__) {
+      win.__VTECH_MENU_PENDING__ = false;
+      setMenuOpen(true);
+    }
+    return () => {
+      win.__VTECH_PUBLIC_SHELL_READY__ = false;
+    };
+  }, []);
+
+  // Route change → close menu (sirf pathname sach me badalne par — initial mount
+  // par nahi, warna mount-frame me aaya tap turant band ho jata tha).
+  useEffect(() => {
+    if (prevPathnameRef.current === pathname) return;
+    prevPathnameRef.current = pathname;
     const raf = requestAnimationFrame(() => {
       setMenuOpen(false);
       setServicesOpen(false);
@@ -333,8 +354,9 @@ export function PublicShell({
             </div>
 
             {/* Mobile actions */}
-            <div className="flex md:hidden items-center gap-1.5">
+            <div className="flex md:hidden items-center gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={() => setQrOpen(true)}
                 aria-label="Scan and share website QR"
                 className="tap-target w-10 h-10 flex items-center justify-center rounded-xl bg-white/[0.06] border border-white/10 text-cyan-400 active:scale-95 transition-transform"
@@ -349,8 +371,12 @@ export function PublicShell({
                 <Phone size={18} />
               </a>
               <button
+                type="button"
+                data-public-menu-toggle
                 onClick={() => setMenuOpen((value) => !value)}
                 aria-label="Toggle menu"
+                aria-expanded={menuOpen}
+                aria-controls="public-mobile-menu"
                 className="tap-target w-10 h-10 flex items-center justify-center rounded-xl bg-white/[0.06] border border-white/10 active:scale-95 transition-transform"
               >
                 {menuOpen ? <X size={19} /> : <Menu size={19} />}
@@ -361,8 +387,11 @@ export function PublicShell({
 
         {/* ─── MOBILE MENU (full-screen sheet) ────────────────────────────── */}
         {menuOpen && (
-          <div className="md:hidden fixed inset-0 top-14 z-40 bg-app backdrop-blur-xl overflow-y-auto anim-fade">
-            <nav className="px-4 pt-3 pb-8 flex flex-col gap-1">
+          <div
+            id="public-mobile-menu"
+            className="md:hidden fixed inset-0 top-14 z-50 bg-app backdrop-blur-xl overflow-y-auto overscroll-contain animate-[fade-in_150ms_ease-out]"
+          >
+            <nav className="px-4 pt-3 pb-24 flex flex-col gap-1">
               <Link
                 href="/"
                 className="flex items-center gap-3 px-4 py-4 rounded-xl bg-white/[0.04] text-[15px] font-bold active:bg-white/[0.08]"

@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Search, ChevronDown, Check, X } from "lucide-react";
+import {
+  computeAnchoredMenuPos,
+  getMobileSheetMaxHeight,
+  useVisualViewport,
+  type AnchoredMenuPos,
+} from "@/hooks/useVisualViewport";
 
 export type SearchableOption = {
   id: string | number;
@@ -27,14 +33,6 @@ type Props = {
   renderSelected?: (opt: SearchableOption) => ReactNode;
 };
 
-/** Menu ki fixed hisse: p-3 (24) + search input (~46) + mb-2 (8) */
-const MENU_CHROME = 78;
-const VIEWPORT_MARGIN = 8;
-const MIN_LIST_H = 88;
-const MAX_LIST_H = 208;
-
-type MenuPos = { top: number; left: number; width: number; maxListH: number };
-
 // Mobile → bottom sheet, desktop → anchored dropdown
 const DESKTOP_QUERY = "(min-width: 640px)";
 
@@ -50,11 +48,12 @@ export default function SearchableSelect({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [pos, setPos] = useState<MenuPos | null>(null);
+  const [pos, setPos] = useState<AnchoredMenuPos | null>(null);
   const [isDesktop, setIsDesktop] = useState(true);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const mobileVv = useVisualViewport(open && !isDesktop);
 
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_QUERY);
@@ -69,38 +68,7 @@ export default function SearchableSelect({
     setSearch("");
   };
 
-  /**
-   * Trigger ke around available space nikaal kar menu ko hamesha viewport ke
-   * andar rakhta hai — niche jagah kam ho to upar flip, aur list ki height
-   * available space se capped (mobile/modal dono cover).
-   */
-  const computePos = useCallback((): MenuPos | null => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (!r || typeof window === "undefined") return null;
-    const vv = window.visualViewport;
-    const vw = Math.round(vv?.width ?? window.innerWidth);
-    const vh = Math.round(vv?.height ?? window.innerHeight);
-
-    const width = Math.min(r.width, vw - VIEWPORT_MARGIN * 2);
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(r.left, vw - VIEWPORT_MARGIN - width));
-
-    const spaceBelow = vh - VIEWPORT_MARGIN - r.bottom;
-    const spaceAbove = r.top - VIEWPORT_MARGIN;
-
-    let top: number;
-    let maxListH: number;
-    if (spaceBelow >= spaceAbove) {
-      maxListH = Math.max(MIN_LIST_H, Math.min(MAX_LIST_H, spaceBelow - MENU_CHROME));
-      top = r.bottom + VIEWPORT_MARGIN;
-    } else {
-      maxListH = Math.max(MIN_LIST_H, Math.min(MAX_LIST_H, spaceAbove - MENU_CHROME));
-      top = r.top - VIEWPORT_MARGIN - MENU_CHROME - maxListH;
-    }
-    // Final safety clamp — menu kabhi screen se bahar na jaye
-    top = Math.max(VIEWPORT_MARGIN, Math.min(top, vh - VIEWPORT_MARGIN - MENU_CHROME - maxListH));
-
-    return { top, left, width, maxListH };
-  }, []);
+  const computePos = useCallback(() => computeAnchoredMenuPos(btnRef.current), []);
 
   const toggle = () => {
     if (!open && isDesktop) setPos(computePos());
@@ -115,11 +83,13 @@ export default function SearchableSelect({
     const reposition = () => setPos(computePos());
     window.addEventListener("resize", reposition);
     window.visualViewport?.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
     // capture: true — kisi bhi scrollable ancestor/container ke scroll par pakdo
     document.addEventListener("scroll", reposition, true);
     return () => {
       window.removeEventListener("resize", reposition);
       window.visualViewport?.removeEventListener("resize", reposition);
+      window.visualViewport?.removeEventListener("scroll", reposition);
       document.removeEventListener("scroll", reposition, true);
     };
   }, [open, isDesktop, computePos]);
@@ -287,39 +257,53 @@ export default function SearchableSelect({
         typeof document !== "undefined" &&
         !isDesktop &&
         createPortal(
-          /* ── MOBILE: centered sheet ── */
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-          >
+          /* ── MOBILE: visualViewport-clamped sheet (keypad ke peeche na chhupe) ── */
+          <>
             {/* Backdrop */}
             <div
-              className="absolute inset-0 bg-black/70 animate-[fade-in_150ms_ease-out]"
+              className="fixed inset-0 z-[100] bg-black/70 animate-[fade-in_150ms_ease-out]"
               onClick={close}
             />
-            {/* Sheet */}
             <div
-              ref={menuRef}
-              className="relative w-full max-w-md bg-panel border border-app rounded-2xl shadow-2xl flex flex-col max-h-[82vh] animate-[sheet-up_220ms_cubic-bezier(0.22,1,0.36,1)]"
+              data-mobile-select-viewport
+              className="fixed z-[100] flex items-center justify-center p-2.5 sm:p-4 pointer-events-none"
+              style={
+                mobileVv
+                  ? {
+                      top: mobileVv.offsetTop,
+                      left: mobileVv.offsetLeft,
+                      width: mobileVv.width,
+                      height: mobileVv.height,
+                    }
+                  : { inset: 0 }
+              }
+              role="dialog"
+              aria-modal="true"
             >
-              {/* Drag handle */}
-              <div className="flex justify-center pt-2.5 pb-1 flex-shrink-0" onClick={close}>
-                <div className="w-10 h-1 rounded-full bg-slate-600" />
-              </div>
+              {/* Sheet */}
+              <div
+                ref={menuRef}
+                style={mobileVv ? { maxHeight: getMobileSheetMaxHeight(mobileVv) } : undefined}
+                className="relative pointer-events-auto w-full max-w-md bg-panel border border-app rounded-2xl shadow-2xl flex flex-col max-h-[82vh] animate-[sheet-up_220ms_cubic-bezier(0.22,1,0.36,1)]"
+              >
+                {/* Drag handle */}
+                <div className="flex justify-center pt-2.5 pb-1 flex-shrink-0" onClick={close}>
+                  <div className="w-10 h-1 rounded-full bg-slate-600" />
+                </div>
 
-              <div className="px-4 pb-2 flex-shrink-0">
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-muted-2 mb-2">
-                  {placeholder.replace(/[—-]/g, "").trim()}
-                </p>
-                {searchBox}
-              </div>
+                <div className="px-4 pb-2 flex-shrink-0">
+                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-muted-2 mb-2">
+                    {placeholder.replace(/[—-]/g, "").trim()}
+                  </p>
+                  {searchBox}
+                </div>
 
-              <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-2 space-y-0.5">
-                {listContent}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-2 space-y-0.5">
+                  {listContent}
+                </div>
               </div>
             </div>
-          </div>,
+          </>,
           document.body
         )}
 

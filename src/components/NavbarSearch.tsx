@@ -1,6 +1,7 @@
 // ─── Sprint 4 #16: navbar search UI (thin — logic useNavbarSearch me) ───────
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import {
   Users,
   Wrench,
@@ -15,6 +16,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useNavbarSearch } from "@/hooks/useNavbarSearch";
+import { readVisualViewport, useVisualViewport } from "@/hooks/useVisualViewport";
 
 const ICON_MAP = {
   client: <Users size={13} className="text-blue-400 flex-shrink-0" />,
@@ -39,6 +41,59 @@ export function NavbarSearch() {
     clearSearch,
     prefetch,
   } = useNavbarSearch();
+
+  const vv = useVisualViewport(open);
+  const [dropLayout, setDropLayout] = useState<{
+    left?: number;
+    width?: number;
+    maxDropH: number;
+    maxListH: number;
+  } | null>(null);
+
+  const measureDropdown = useCallback(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || typeof window === "undefined") return;
+    const rect = wrap.getBoundingClientRect();
+    const curVv = vv ?? readVisualViewport();
+    if (!curVv) return;
+
+    const vvBottom = curVv.offsetTop + curVv.height;
+    const bar = document.querySelector<HTMLElement>("[data-mobile-tabbar]");
+    const barRect = bar?.getBoundingClientRect();
+    const barTop = barRect && barRect.height > 0 ? barRect.top : Infinity;
+    const visibleBottom = Math.min(vvBottom, barTop);
+
+    const dropdownTop = rect.bottom + 6;
+    const rawAvailableH = visibleBottom - dropdownTop - 8;
+    const isMobileViewport = curVv.width < 640;
+    const maxDropH = Math.min(460, Math.max(88, rawAvailableH));
+    const chromeH = isMobileViewport ? 30 : 60;
+    const maxListH = Math.max(56, maxDropH - chromeH);
+
+    setDropLayout(
+      isMobileViewport
+        ? {
+            left: curVv.offsetLeft + 8 - rect.left,
+            width: Math.max(240, curVv.width - 16),
+            maxDropH,
+            maxListH,
+          }
+        : {
+            maxDropH,
+            maxListH,
+          }
+    );
+  }, [vv, wrapRef]);
+
+  useEffect(() => {
+    if (!open) {
+      setDropLayout(null);
+      return;
+    }
+    measureDropdown();
+    document.addEventListener("scroll", measureDropdown, true);
+    return () => document.removeEventListener("scroll", measureDropdown, true);
+  }, [open, results.length, loading, measureDropdown]);
 
   return (
     <div ref={wrapRef} className="relative w-full group">
@@ -81,22 +136,40 @@ export function NavbarSearch() {
 
       {/* Dropdown Results */}
       {open && (
-        <div className="absolute top-[calc(100%+6px)] left-0 right-0 bg-panel-2 border border-app rounded-2xl shadow-2xl shadow-black/60 z-[200] overflow-hidden">
+        <div
+          data-navbar-search-dropdown
+          style={
+            dropLayout
+              ? {
+                  ...(dropLayout.width !== undefined
+                    ? { left: dropLayout.left, width: dropLayout.width }
+                    : {}),
+                  maxHeight: dropLayout.maxDropH,
+                }
+              : undefined
+          }
+          className={`absolute top-[calc(100%+6px)] ${
+            dropLayout?.width !== undefined ? "" : "left-0 right-0"
+          } bg-panel-2 border border-app rounded-2xl shadow-2xl shadow-black/60 z-[200] flex flex-col overflow-hidden`}
+        >
           {results.length === 0 && !loading ? (
             <div className="px-4 py-5 text-center text-muted-2 text-xs font-bold uppercase tracking-wider">
               No results found
             </div>
           ) : (
             <>
-              <div className="px-3 pt-2.5 pb-1 flex items-center justify-between">
+              <div className="px-3 pt-2 sm:pt-2.5 pb-1 flex items-center justify-between flex-shrink-0">
                 <span className="text-[9px] font-black text-app uppercase tracking-widest">
                   {results.length} result{results.length !== 1 ? "s" : ""}
                 </span>
-                <span className="text-[9px] text-app">
+                <span className="hidden sm:inline text-[9px] text-app">
                   Clients · Jobs · Products · Mechanics · Sales · Locations · Spots
                 </span>
               </div>
-              <ul className="max-h-[400px] overflow-y-auto divide-y divide-[#1a2234]">
+              <ul
+                style={{ maxHeight: dropLayout?.maxListH ?? 400 }}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#1a2234]"
+              >
                 {results.map((r, i) => (
                   <li key={i}>
                     <button
@@ -130,7 +203,7 @@ export function NavbarSearch() {
                   </li>
                 ))}
               </ul>
-              <div className="px-3 py-2 border-t border-app-2 text-[9px] text-app text-center">
+              <div className="hidden sm:block px-3 py-2 border-t border-app-2 text-[9px] text-app text-center flex-shrink-0">
                 Press Enter ya click karo to navigate
               </div>
             </>
