@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.96.1](https://github.com/waraseoni/vtech-next/compare/v1.96.0...v1.96.1) (2026-12-21)
+
+### Bug Fixes
+
+* **mobile:** keep search results above keypad and fix public login menu ([84252a1](https://github.com/waraseoni/vtech-next/commit/84252a10786ddcb6bd85a045929cd9fe7335f9cf))
+
 ## [1.96.0](https://github.com/waraseoni/vtech-next/compare/v1.95.3...v1.96.0) (2026-12-06)
 
 ### Features
