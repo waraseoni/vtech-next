@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.96.2](https://github.com/waraseoni/vtech-next/compare/v1.96.1...v1.96.2) (2026-12-22)
+
+### Bug Fixes
+
+* move service center mode badge to mobile drawer and widen navbar search ([15c7443](https://github.com/waraseoni/vtech-next/commit/15c7443eb9b097c8e3f63af31b3744b8fd6f4828))
+
 ## [1.96.1](https://github.com/waraseoni/vtech-next/compare/v1.96.0...v1.96.1) (2026-12-21)
 
 ### Bug Fixes
