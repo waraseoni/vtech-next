@@ -1777,15 +1777,18 @@ export default function RootClient({
               </>
             )}
 
-            {/* Version footer */}
-            <div className="flex items-center justify-between px-3 py-2 border-t border-app-2">
+            {/* Version footer + Service Center mode (mobile drawer) */}
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-app-2">
               <span
                 className="text-[9px] text-muted font-black tracking-widest uppercase"
                 title={APP_COMMIT ? `Build ${APP_COMMIT.slice(0, 7)}` : undefined}
               >
                 V-TECH PRO {APP_VERSION_LABEL}
               </span>
-              <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" />
+              <div className="flex items-center gap-2">
+                <ServiceCenterModeBadge />
+                <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" />
+              </div>
             </div>
 
             {/* User info at drawer bottom */}
@@ -1843,7 +1846,7 @@ export default function RootClient({
       >
         {/* ── TOPBAR ── */}
         {!isAiPage && (
-          <header className="sticky top-0 z-40 h-14 glass border-b flex items-center justify-between px-4 gap-3">
+          <header className="sticky top-0 z-40 h-14 glass border-b flex items-center justify-between px-2.5 sm:px-4 gap-2 sm:gap-3">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               {/* Mobile: hamburger menu */}
               {isMobile === true && (
@@ -1864,7 +1867,7 @@ export default function RootClient({
                   {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
                 </button>
               )}
-              <div className={isMobile === true ? "w-full px-2" : "flex-1 min-w-0"}>
+              <div className="flex-1 min-w-0">
                 {!isClient && <NavbarSearch />}
               </div>
             </div>
@@ -1908,8 +1911,8 @@ export default function RootClient({
             {/* Density - desktop topbar (Sprint 4 #19) */}
             {isMobile === false && <DensityToggle density={density} onSelect={setDensity} />}
 
-            {/* Service Center mode — authenticated pages par hamesha visible */}
-            <ServiceCenterModeBadge />
+            {/* Service Center mode — desktop topbar (mobile me sidebar drawer footer me dikhta hai) */}
+            {isMobile === false && <ServiceCenterModeBadge />}
 
             {/* User dropdown */}
             <div className="relative flex-shrink-0">
