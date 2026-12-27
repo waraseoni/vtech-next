@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.97.1](https://github.com/waraseoni/vtech-next/compare/v1.97.0...v1.97.1) (2026-12-27)
+
+### Bug Fixes
+
+* **daily-payments:** fix printTable args and AdminPage props type error ([b2b7bcc](https://github.com/waraseoni/vtech-next/commit/b2b7bcc6eea9d82da43f10472b567e0e77a7bdbd))
+
 ## [1.97.0](https://github.com/waraseoni/vtech-next/compare/v1.96.2...v1.97.0) (2026-12-27)
 
 ### Features
