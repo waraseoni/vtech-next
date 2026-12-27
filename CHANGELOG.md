@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.97.0](https://github.com/waraseoni/vtech-next/compare/v1.96.2...v1.97.0) (2026-12-27)
+
+### Features
+
+* **payments:** daily payments report, unsettled-only allocation picker, and payment receipt updates ([6d6857a](https://github.com/waraseoni/vtech-next/commit/6d6857af9a6e39c166c337f283c147618057cb51))
+
 ## [1.96.2](https://github.com/waraseoni/vtech-next/compare/v1.96.1...v1.96.2) (2026-12-22)
 
 ### Bug Fixes
