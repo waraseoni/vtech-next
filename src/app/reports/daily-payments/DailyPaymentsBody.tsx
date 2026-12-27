@@ -136,61 +136,52 @@ export default function DailyPaymentsBody({
 
   const handlePrint = () => {
     if (filteredRows.length === 0) return;
-    const headers = ["Payment ID", "Client", "Mad", "Linked ID", "Status", "Mode", "Amount"];
-    const rows = filteredRows.map((r) => [
-      r.code,
-      r.clientName,
-      SOURCE_LABELS[r.sourceKind],
-      formatLinkedIds(r),
-      SETTLEMENT_STYLES[r.settlement].label,
-      r.paymentMode,
-      money(r.amount),
-    ]);
-    printTable(`Daily Payments — ${formatIST(date, { day: "2-digit", month: "short", year: "numeric" })}`, headers, rows);
+    printTable(
+      "daily-payments-table",
+      `Daily Payments — ${formatIST(date, { day: "2-digit", month: "short", year: "numeric" })}`
+    );
   };
 
   return (
     <AdminPage
       title="Daily Payments"
-      subtitle={`Aaj aayi hui payments — mad (Job / Sale / On Account), linked ID aur Full/Partial status`}
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/payments"
-            className="rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel"
-          >
-            All Payments →
-          </Link>
-          <button
-            type="button"
-            onClick={() => void loadDate(date)}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Refresh
-          </button>
-          <button
-            type="button"
-            onClick={handleExport}
-            disabled={filteredRows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5" />
-            CSV
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            disabled={filteredRows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-40"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            Print
-          </button>
-        </div>
-      }
+      subtitle="Aaj aayi hui payments — mad (Job / Sale / On Account), linked ID aur Full/Partial status"
     >
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <Link
+          href="/payments"
+          className="rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel"
+        >
+          All Payments →
+        </Link>
+        <button
+          type="button"
+          onClick={() => void loadDate(date)}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel disabled:opacity-50"
+        >
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          Refresh
+        </button>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={filteredRows.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel disabled:opacity-40"
+        >
+          <Download className="h-3.5 w-3.5" />
+          CSV
+        </button>
+        <button
+          type="button"
+          onClick={handlePrint}
+          disabled={filteredRows.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-40"
+        >
+          <Printer className="h-3.5 w-3.5" />
+          Print
+        </button>
+      </div>
       {/* KPI Cards */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-app bg-panel p-3.5">
@@ -280,7 +271,7 @@ export default function DailyPaymentsBody({
 
       {/* Table */}
       <div className="overflow-x-auto rounded-2xl border border-app bg-panel">
-        <table className="w-full min-w-[760px] text-left text-xs">
+        <table id="daily-payments-table" className="w-full min-w-[760px] text-left text-xs">
           <thead className="border-b border-app bg-panel-2 text-[10px] font-black uppercase tracking-wider text-muted">
             <tr>
               <th className="px-3.5 py-2.5">Payment ID</th>
