@@ -128,7 +128,7 @@ export default function DailyPaymentsBody({
       Mode: r.paymentMode,
       Amount: r.amount.toFixed(2),
       Discount: r.discount.toFixed(2),
-      "Unallocated": r.unallocated.toFixed(2),
+      Unallocated: r.unallocated.toFixed(2),
       Remarks: r.remarks,
     }));
     exportToCSV(csvRows, `daily-payments-${date}.csv`);
@@ -160,7 +160,11 @@ export default function DailyPaymentsBody({
           disabled={loading}
           className="inline-flex items-center gap-1.5 rounded-xl border border-app bg-panel-2 px-3 py-2 text-xs font-bold text-white hover:bg-panel disabled:opacity-50"
         >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          {loading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
           Refresh
         </button>
         <button
@@ -185,23 +189,35 @@ export default function DailyPaymentsBody({
       {/* KPI Cards */}
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-app bg-panel p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-muted">Total Received</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-muted">
+            Total Received
+          </p>
           <p className="mt-1 text-lg font-black text-white">{money(summary?.totalReceived ?? 0)}</p>
           <p className="text-[10px] text-muted">{summary?.count ?? 0} payments</p>
         </div>
         <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-emerald-300">Job Payments</p>
-          <p className="mt-1 text-lg font-black text-emerald-200">{money(summary?.jobTotal ?? 0)}</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+            Job Payments
+          </p>
+          <p className="mt-1 text-lg font-black text-emerald-200">
+            {money(summary?.jobTotal ?? 0)}
+          </p>
           <p className="text-[10px] text-muted">Full: {summary?.fullCount ?? 0}</p>
         </div>
         <div className="rounded-2xl border border-blue-500/20 bg-blue-500/5 p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-blue-300">Direct Sale</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-blue-300">
+            Direct Sale
+          </p>
           <p className="mt-1 text-lg font-black text-blue-200">{money(summary?.saleTotal ?? 0)}</p>
           <p className="text-[10px] text-muted">Partial: {summary?.partialCount ?? 0}</p>
         </div>
         <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5">
-          <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">On Account</p>
-          <p className="mt-1 text-lg font-black text-amber-200">{money(summary?.onAccountTotal ?? 0)}</p>
+          <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+            On Account
+          </p>
+          <p className="mt-1 text-lg font-black text-amber-200">
+            {money(summary?.onAccountTotal ?? 0)}
+          </p>
           <p className="text-[10px] text-muted">Count: {summary?.onAccountCount ?? 0}</p>
         </div>
         <div className="rounded-2xl border border-app bg-panel p-3.5 col-span-2 lg:col-span-1">
@@ -314,7 +330,9 @@ export default function DailyPaymentsBody({
                               key={`${a.sourceType}-${a.sourceId}-${idx}`}
                               className="inline-flex items-center gap-1 rounded-lg border border-app bg-panel-2 px-2 py-0.5 text-[10px] font-semibold text-white"
                             >
-                              {a.sourceType === "job" ? `Job #${a.sourceCode ?? a.sourceId}` : `Sale ${a.sourceCode ?? a.sourceId}`}
+                              {a.sourceType === "job"
+                                ? `Job #${a.sourceCode ?? a.sourceId}`
+                                : `Sale ${a.sourceCode ?? a.sourceId}`}
                               <span className="text-muted">({money(a.amount)})</span>
                             </span>
                           ))
@@ -324,7 +342,9 @@ export default function DailyPaymentsBody({
                       </div>
                     </td>
                     <td className="px-3.5 py-2.5">
-                      <span className={`inline-block rounded-lg border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                      <span
+                        className={`inline-block rounded-lg border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+                      >
                         {badge.label}
                       </span>
                     </td>

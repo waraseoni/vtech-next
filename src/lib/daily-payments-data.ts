@@ -60,11 +60,13 @@ export type DailyPaymentsResult = {
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
-function formatClientName(c?: {
-  firstname?: string | null;
-  middlename?: string | null;
-  lastname?: string | null;
-} | null): string {
+function formatClientName(
+  c?: {
+    firstname?: string | null;
+    middlename?: string | null;
+    lastname?: string | null;
+  } | null
+): string {
   if (!c) return "-";
   const name = [c.firstname, c.middlename, c.lastname].filter(Boolean).join(" ").trim();
   return name || "-";
@@ -76,7 +78,14 @@ function classifyMode(mode: string): "cash" | "upi" | "bank" | "other" {
   if (m.includes("upi") || m.includes("gpay") || m.includes("phonepe") || m.includes("paytm")) {
     return "upi";
   }
-  if (m.includes("bank") || m.includes("neft") || m.includes("rtgs") || m.includes("imps") || m.includes("cheque") || m.includes("card")) {
+  if (
+    m.includes("bank") ||
+    m.includes("neft") ||
+    m.includes("rtgs") ||
+    m.includes("imps") ||
+    m.includes("cheque") ||
+    m.includes("card")
+  ) {
     return "bank";
   }
   return "other";
@@ -202,23 +211,40 @@ export async function fetchDailyPayments(
   }
 
   const jobBillMap = new Map<number, { code: string; billed: number }>();
-  for (const j of (jobsRes.data ?? []) as Array<{ id: number; job_id: string | null; amount: number | null }>) {
+  for (const j of (jobsRes.data ?? []) as Array<{
+    id: number;
+    job_id: string | null;
+    amount: number | null;
+  }>) {
     jobBillMap.set(Number(j.id), { code: String(j.job_id ?? j.id), billed: Number(j.amount ?? 0) });
   }
 
   const saleBillMap = new Map<number, { code: string; billed: number }>();
-  for (const s of (salesRes.data ?? []) as Array<{ id: number; sale_code: string | null; total_amount: number | null }>) {
-    saleBillMap.set(Number(s.id), { code: String(s.sale_code ?? s.id), billed: Number(s.total_amount ?? 0) });
+  for (const s of (salesRes.data ?? []) as Array<{
+    id: number;
+    sale_code: string | null;
+    total_amount: number | null;
+  }>) {
+    saleBillMap.set(Number(s.id), {
+      code: String(s.sale_code ?? s.id),
+      billed: Number(s.total_amount ?? 0),
+    });
   }
 
   const jobTotalReceived = new Map<number, number>();
-  for (const a of (allJobAllocsRes.data ?? []) as Array<{ source_id: number; amount: number | string | null }>) {
+  for (const a of (allJobAllocsRes.data ?? []) as Array<{
+    source_id: number;
+    amount: number | string | null;
+  }>) {
     const id = Number(a.source_id);
     jobTotalReceived.set(id, round2((jobTotalReceived.get(id) ?? 0) + Number(a.amount ?? 0)));
   }
 
   const saleTotalReceived = new Map<number, number>();
-  for (const a of (allSaleAllocsRes.data ?? []) as Array<{ source_id: number; amount: number | string | null }>) {
+  for (const a of (allSaleAllocsRes.data ?? []) as Array<{
+    source_id: number;
+    amount: number | string | null;
+  }>) {
     const id = Number(a.source_id);
     saleTotalReceived.set(id, round2((saleTotalReceived.get(id) ?? 0) + Number(a.amount ?? 0)));
   }

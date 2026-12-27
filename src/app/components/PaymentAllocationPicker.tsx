@@ -30,10 +30,7 @@ export default function PaymentAllocationPicker({
     [value]
   );
 
-  const settledCount = useMemo(
-    () => bills.filter((b) => b.remaining <= 0.009).length,
-    [bills]
-  );
+  const settledCount = useMemo(() => bills.filter((b) => b.remaining <= 0.009).length, [bills]);
 
   const visibleBills = useMemo(() => {
     if (showSettled) return bills;

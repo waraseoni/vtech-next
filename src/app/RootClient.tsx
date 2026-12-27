@@ -1867,9 +1867,7 @@ export default function RootClient({
                   {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
                 </button>
               )}
-              <div className="flex-1 min-w-0">
-                {!isClient && <NavbarSearch />}
-              </div>
+              <div className="flex-1 min-w-0">{!isClient && <NavbarSearch />}</div>
             </div>
 
             {/* Live IST clock — desktop/tablet (mobile shows it in a strip below) */}
