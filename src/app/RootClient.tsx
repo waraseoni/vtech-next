@@ -2018,16 +2018,27 @@ export default function RootClient({
             id="main-content"
             className={`flex-1 ${isAiPage ? "p-0" : "p-3 sm:p-5 theme-body"}`}
           >
-            <PullToRefresh>
-              {isClient && !pathname.startsWith("/my-account") ? (
+            {isAiPage || isMessagesPage ? (
+              isClient && !pathname.startsWith("/my-account") ? (
                 <div className="h-[60vh] flex flex-col items-center justify-center gap-3 text-muted-2">
                   <Loader2 size={22} className="animate-spin" />
                   <p className="text-xs font-bold uppercase tracking-widest">Redirecting...</p>
                 </div>
               ) : (
                 children
-              )}
-            </PullToRefresh>
+              )
+            ) : (
+              <PullToRefresh>
+                {isClient && !pathname.startsWith("/my-account") ? (
+                  <div className="h-[60vh] flex flex-col items-center justify-center gap-3 text-muted-2">
+                    <Loader2 size={22} className="animate-spin" />
+                    <p className="text-xs font-bold uppercase tracking-widest">Redirecting...</p>
+                  </div>
+                ) : (
+                  children
+                )}
+              </PullToRefresh>
+            )}
           </main>
         </ViewOnlyProvider>
 

@@ -57,6 +57,23 @@ export default function PullToRefresh({
       if (e.touches.length !== 1) return;
       // Page ke top par ho to hi gesture (upar scroll nahi hona chahiye).
       if (window.scrollY > 0) return;
+      // Agar touch kisi inner scrollable container (e.g. chat/modal/table) ke andar hai
+      // aur wo container upar scroll ho sakta hai (scrollTop > 0) ya opt-out hai, to
+      // pull-to-refresh mat chalao.
+      let el = e.target as HTMLElement | null;
+      while (el && el !== root) {
+        if (el.dataset?.noPullRefresh === "true") return;
+        if (el.scrollTop > 0) return;
+        const style = window.getComputedStyle(el);
+        if (
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          el.scrollHeight > el.clientHeight &&
+          style.overscrollBehaviorY === "contain"
+        ) {
+          return;
+        }
+        el = el.parentElement;
+      }
       startY.current = e.touches[0].clientY;
       active.current = true;
       setPull(0);

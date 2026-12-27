@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { createAutocompleteClient, type ChatMessage } from "@hyperwrite/autocomplete";
+import { Autocomplete } from "@hyperwrite/autocomplete/react";
 import { toast } from "@/lib/toast";
+import { getCachedUser, supabase } from "@/lib/supabase";
 import { providerLabel, providerShortLabel, type AiProviderId } from "@/lib/ai-provider-catalog";
 import type { AiProviderPublic } from "@/lib/ai-settings";
 import {
@@ -246,6 +249,64 @@ export default function AIChatPage() {
   const abortRef = useRef<AbortController | null>(null);
   /** Reset ke baad purani request ka jawab message list me na aaye. */
   const runIdRef = useRef(0);
+  /** Signed-in user — autocomplete session aur context scoping ke liye. */
+  const [userId, setUserId] = useState<string | null>(null);
+  /** Har conversation ka apna context key; nayi chat par badalta hai. */
+  const [chatId, setChatId] = useState(
+    () => `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+
+  useEffect(() => {
+    let active = true;
+    getCachedUser()
+      .then(({ data }) => {
+        if (!active) return;
+        const user = data.user;
+        setUserId(user && !user.is_anonymous ? user.id : null);
+      })
+      .catch(() => {
+        if (active) setUserId(null);
+      });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const user = session?.user;
+      setUserId(user && !user.is_anonymous ? user.id : null);
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const autocompleteClient = useMemo(
+    () =>
+      createAutocompleteClient({
+        baseUrl: "https://autocomplete.dev",
+        async getSession() {
+          if (!userId) throw new Error("signed out");
+          const response = await fetch("/api/autocomplete-session", {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error("no session");
+          return response.json();
+        },
+      }),
+    [userId]
+  );
+
+  useEffect(() => {
+    if (!userId) return;
+    void autocompleteClient.warmSession().catch(() => {});
+    return () => autocompleteClient.resetSession();
+  }, [autocompleteClient, userId]);
+
+  const autocompleteTurns = useMemo<ChatMessage[]>(
+    () => messages.map((message) => ({ role: message.role, content: message.content })),
+    [messages]
+  );
 
   const loadAlerts = useCallback(async () => {
     try {
@@ -332,6 +393,7 @@ export default function AIChatPage() {
       },
     ]);
     setInput("");
+    setChatId(`chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     setLoading(false);
     if (messagesBoxRef.current) messagesBoxRef.current.scrollTop = 0;
     loadAlerts();
@@ -474,10 +536,18 @@ export default function AIChatPage() {
     // Bottom tab bar /ai par nahi hai, par `globals.css` body ko mobile par
     // 56px padding deta hai — usse page 100vh se lamba ho kar scroll ho jata tha
     // (drawer ke andar header upar chhup jata tha). Sirf is page par reset.
-    const prev = document.body.style.paddingBottom;
+    // Mobile par chat drag/scroll karte waqt pull-to-refresh na trigger ho isliye
+    // html/body par overscrollBehaviorY bhi "none" rakhte hain.
+    const prevPadding = document.body.style.paddingBottom;
+    const prevBodyOverscroll = document.body.style.overscrollBehaviorY;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehaviorY;
     document.body.style.paddingBottom = "0px";
+    document.body.style.overscrollBehaviorY = "none";
+    document.documentElement.style.overscrollBehaviorY = "none";
     return () => {
-      document.body.style.paddingBottom = prev;
+      document.body.style.paddingBottom = prevPadding;
+      document.body.style.overscrollBehaviorY = prevBodyOverscroll;
+      document.documentElement.style.overscrollBehaviorY = prevHtmlOverscroll;
     };
   }, []);
 
@@ -752,7 +822,10 @@ export default function AIChatPage() {
       )}
 
       {/* Messages */}
-      <div ref={messagesBoxRef} className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 scroll-smooth">
+      <div
+        ref={messagesBoxRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 scroll-smooth"
+      >
         <div className="max-w-4xl mx-auto space-y-8 pb-10">
           {messages.map((msg, i) => (
             <div
@@ -864,21 +937,31 @@ export default function AIChatPage() {
           <div className="relative group">
             <div className="absolute -inset-0.5 bg-gradient-to-r from-purple-500/30 to-blue-500/30 rounded-2xl blur opacity-0 group-focus-within:opacity-100 transition duration-500"></div>
             <div className="relative flex items-end gap-2 bg-app border border-app rounded-2xl p-2 shadow-inner">
-              <textarea
-                ref={textareaRef}
+              <Autocomplete
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                placeholder="Ask your AI Assistant anything about the business..."
-                className="flex-1 max-h-48 px-4 py-3 bg-transparent text-app-2 placeholder-slate-500 outline-none resize-none overflow-y-auto scrollbar-thin scrollbar-thumb-[#21293d] text-[15px] sm:text-[16px] leading-relaxed"
-                rows={1}
-                disabled={loading}
-              />
+                onValueChange={setInput}
+                contextKey={`${userId ?? "signed-out"}:${chatId}`}
+                messages={autocompleteTurns}
+                getSuggestions={autocompleteClient.getSuggestions}
+                getAvailability={autocompleteClient.getAvailability}
+                enabled={Boolean(userId)}
+              >
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                  placeholder="Ask your AI Assistant anything about the business..."
+                  className="flex-1 max-h-48 px-4 py-3 bg-transparent text-app-2 placeholder-slate-500 outline-none resize-none overflow-y-auto scrollbar-thin scrollbar-thumb-[#21293d] text-[15px] sm:text-[16px] leading-relaxed"
+                  rows={1}
+                  disabled={loading}
+                />
+              </Autocomplete>
               <button
                 onClick={handleSend}
                 disabled={!input.trim() || loading}
