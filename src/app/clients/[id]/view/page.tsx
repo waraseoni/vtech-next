@@ -2313,6 +2313,19 @@ export default function ViewClientProfile() {
                         <td className={tdCls}>
                           <div className="flex gap-2">
                             <button
+                              onClick={() =>
+                                window.open(
+                                  `/api/print-payment-receipt?paymentId=${p.id}`,
+                                  "_blank",
+                                  "noopener"
+                                )
+                              }
+                              title={`Payment receipt print karo (PAY-${p.id})`}
+                              className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors"
+                            >
+                              <Printer size={13} />
+                            </button>
+                            <button
                               onClick={() => openEdit(p)}
                               className="p-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors"
                             >
@@ -2401,6 +2414,18 @@ export default function ViewClientProfile() {
                     )}
 
                     <div className="flex gap-2 mt-3 justify-end">
+                      <button
+                        onClick={() =>
+                          window.open(
+                            `/api/print-payment-receipt?paymentId=${p.id}`,
+                            "_blank",
+                            "noopener"
+                          )
+                        }
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors font-bold text-xs"
+                      >
+                        <Printer size={13} /> Receipt
+                      </button>
                       <button
                         onClick={() => openEdit(p)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors font-bold text-xs"
@@ -2589,6 +2614,19 @@ export default function ViewClientProfile() {
                         <td className={tdCls}>
                           <div className="flex gap-2">
                             <button
+                              onClick={() =>
+                                window.open(
+                                  `/api/print-payment-receipt?paymentId=${p.id}`,
+                                  "_blank",
+                                  "noopener"
+                                )
+                              }
+                              title={`Payment receipt print karo (PAY-${p.id})`}
+                              className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors"
+                            >
+                              <Printer size={13} />
+                            </button>
+                            <button
                               onClick={() => openEdit(p)}
                               className="p-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors"
                             >
@@ -2658,6 +2696,18 @@ export default function ViewClientProfile() {
                     </div>
 
                     <div className="flex gap-2 mt-3 justify-end">
+                      <button
+                        onClick={() =>
+                          window.open(
+                            `/api/print-payment-receipt?paymentId=${p.id}`,
+                            "_blank",
+                            "noopener"
+                          )
+                        }
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors font-bold text-xs"
+                      >
+                        <Printer size={13} /> Receipt
+                      </button>
                       <button
                         onClick={() => openEdit(p)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 transition-colors font-bold text-xs"

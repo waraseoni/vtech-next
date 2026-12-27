@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Receipt, Loader2, AlertCircle, Inbox } from "lucide-react";
+import { Receipt, Loader2, AlertCircle, Inbox, Printer } from "lucide-react";
 import AllocationChips from "@/app/components/AllocationChips";
 import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
 
@@ -103,6 +103,7 @@ export default function MyPaymentsPage() {
                 <th className="px-4 py-3 text-left">Job</th>
                 <th className="px-4 py-3 text-right">Discount</th>
                 <th className="px-4 py-3 text-right">Amount</th>
+                <th className="px-4 py-3 text-center">Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#21293d]">
@@ -136,6 +137,21 @@ export default function MyPaymentsPage() {
                   </td>
                   <td className="px-4 py-3 text-right font-black text-emerald-400 whitespace-nowrap">
                     {inr(p.amount)}
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    <button
+                      onClick={() =>
+                        window.open(
+                          `/api/print-payment-receipt?paymentId=${p.id}`,
+                          "_blank",
+                          "noopener"
+                        )
+                      }
+                      title={`Payment receipt dekhein / print karein (PAY-${p.id})`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition-colors font-bold text-xs"
+                    >
+                      <Printer size={13} /> Receipt
+                    </button>
                   </td>
                 </tr>
               ))}

@@ -148,6 +148,7 @@ WORKFLOW & DATA MODEL:
 - Stock: available = inventory quantities − items used in active jobs − direct sale items. Thresholds: ≤0 Out of Stock, ≤5 Low, else In stock. alert_quantity = reorder point.
 - Mechanic commission: job-level mechanic_commission_amount (auto = commission_percent % of services total).
 - Payment modes (DB enum): Cash, UPI, NEFT, Cheque, Bank Transfer, PhonePe/GPay. Payment types: Full, Partial, Advance, On Account. A payment settles amount + discount (net credit = amount + discount). Add-payment screen can reference a job (job_id), a sale (bill_no = sale_code) or an active loan (loan_id); no reference means On account. "Credit Card", "Online", "Card", "Bank" aur "Loan EMI" valid DB values nahi hain.
+- Har client payment ki रसीद (receipt) /api/print-payment-receipt?paymentId={client_payments.id} par milti hai (receipt number PAY-{id}). Receipt me amount, discount, mode, allocations (kis bill se adjust hua), amount-in-words aur remaining due hota hai. Staff kisi bhi payment ki receipt nikaal sakta hai; client portal (/my-account/payments) sirf apni payments ki. Receipt buttons: client view page (payments + loan EMI rows), add-payment success toast, aur portal me hain.
 
 PAYMENT ALLOCATIONS & DERIVED STATE (Step C):
 - client_payments = cash event (paisa aaya); payment_allocations = bill adjustment (wo paisa kis job/sale bill se adjust hua). Ek hi payment ke multiple allocation rows ho sakte hain; allocation amount cash inflow dobara nahi ginti.

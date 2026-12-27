@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { BillAllocationOption, PaymentAllocationDraft } from "@/lib/payment-allocation";
 import { validatePaymentAllocations } from "@/lib/payment-allocation";
 import PaymentStateBadge from "./PaymentStateBadge";
@@ -23,12 +23,51 @@ export default function PaymentAllocationPicker({
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const [showSettled, setShowSettled] = useState(false);
+
   const checked = useMemo(
     () => new Map(value.map((a) => [`${a.sourceType}:${a.sourceId}`, a])),
     [value]
   );
+
+  const settledCount = useMemo(
+    () => bills.filter((b) => b.remaining <= 0.009).length,
+    [bills]
+  );
+
+  const visibleBills = useMemo(() => {
+    if (showSettled) return bills;
+    return bills.filter((b) => {
+      if (b.remaining > 0.009) return true;
+      // Agar bill already selected draft mein hai to usse hide mat karo
+      return checked.has(`${b.sourceType}:${b.sourceId}`);
+    });
+  }, [bills, showSettled, checked]);
+
   const summary = netAmount > 0 ? validatePaymentAllocations(value, netAmount) : null;
   const hasError = summary != null && !summary.ok && value.length > 0;
+
+  const autoAllocate = () => {
+    if (netAmount <= 0) return;
+    let remaining = Math.round(netAmount * 100) / 100;
+    const next: PaymentAllocationDraft[] = [];
+    for (const bill of bills) {
+      if (remaining <= 0.009) break;
+      if (bill.remaining <= 0.009) continue;
+      const take = Math.min(remaining, Math.round(bill.remaining * 100) / 100);
+      if (take > 0) {
+        next.push({
+          sourceType: bill.sourceType,
+          sourceId: bill.sourceId,
+          amount: Math.round(take * 100) / 100,
+          sourceCode: bill.sourceCode,
+          label: bill.label,
+        });
+        remaining = Math.round((remaining - take) * 100) / 100;
+      }
+    }
+    onChange(next);
+  };
 
   const update = (bill: BillAllocationOption, amount: number | null) => {
     const key = `${bill.sourceType}:${bill.sourceId}`;
@@ -52,29 +91,58 @@ export default function PaymentAllocationPicker({
 
   return (
     <div className="space-y-2">
-      {bills.length === 0 && (
+      {visibleBills.length === 0 && (
         <p className="text-[11px] text-muted">
-          Is client ke paas adjust karne ke liye koi job/sale nahi hai — payment On account save
-          hogi.
+          {settledCount > 0
+            ? "Is client ke saare bills settled hain — payment On account save hogi."
+            : "Is client ke paas adjust karne ke liye koi job/sale nahi hai — payment On account save hogi."}
         </p>
       )}
 
-      {!compact && (
-        <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {!compact ? (
           <div className="space-y-0.5">
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted">
-              Adjust against bills (optional)
+              Adjust against unsettled bills (optional)
             </p>
             <p className="text-[10px] leading-relaxed text-muted">
-              Ek payment multiple job/sale bills se adjust ho sakti hai.
+              Sirf unpaid / partial bills dikhaye jate hain. Ek payment multiple bills se adjust ho
+              sakti hai.
             </p>
           </div>
-          <p className="shrink-0 text-[10px] font-bold text-muted">Payment {money(netAmount)}</p>
+        ) : (
+          <span className="text-[10px] font-bold text-muted">
+            Unsettled bills ({bills.length - settledCount})
+          </span>
+        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {bills.length - settledCount > 0 && netAmount > 0 && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={autoAllocate}
+              className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-[10px] font-bold text-blue-300 hover:bg-blue-500/20 disabled:opacity-40"
+            >
+              Auto-Allocate
+            </button>
+          )}
+          {settledCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowSettled((prev) => !prev)}
+              className="rounded-lg border border-app bg-panel-2 px-2 py-1 text-[10px] font-bold text-muted hover:text-white"
+            >
+              {showSettled ? "Hide settled" : `Show settled (${settledCount})`}
+            </button>
+          )}
+          {!compact && (
+            <p className="text-[10px] font-bold text-muted">Payment {money(netAmount)}</p>
+          )}
         </div>
-      )}
+      </div>
 
       <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-        {bills.map((bill) => {
+        {visibleBills.map((bill) => {
           const key = `${bill.sourceType}:${bill.sourceId}`;
           const row = checked.get(key);
           return (

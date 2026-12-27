@@ -3,6 +3,7 @@
 import type { Client, PaymentAllocationView, PaymentRow } from "@/lib/server-payments";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import AdminPage from "@/app/components/AdminPage";
 import { supabase } from "@/lib/supabase";
 import { CanWrite } from "@/lib/viewOnly";
@@ -500,12 +501,21 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                 </div>
               </div>
             </div>
-            <button
-              onClick={openCreate}
-              className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition-all shadow-lg active:scale-95"
-            >
-              <Plus size={16} /> NEW PAYMENT
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/reports/daily-payments"
+                className="flex items-center gap-2 px-4 py-2.5 bg-panel border border-app hover:bg-panel-2 text-white rounded-xl text-xs font-black transition-all"
+              >
+                <Calendar size={14} className="text-emerald-400" />
+                Daily Payments
+              </Link>
+              <button
+                onClick={openCreate}
+                className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition-all shadow-lg active:scale-95"
+              >
+                <Plus size={16} /> NEW PAYMENT
+              </button>
+            </div>
             <button
               onClick={handlePrint}
               className="flex items-center gap-2 px-4 py-2.5 bg-panel border border-app hover:bg-panel-2 text-muted rounded-xl text-xs font-black transition-all"

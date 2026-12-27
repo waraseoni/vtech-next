@@ -429,7 +429,21 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
         `Client #${clientId} | ₹${netAmount.toFixed(2)} (${paymentMode}) | ${referenceLabel}`
       );
 
-      toast.success("Payment save ho gayi! ✅");
+      toast.success("Payment save ho gayi! ✅", {
+        duration: 8000,
+        action:
+          insertedId != null
+            ? {
+                label: "Receipt",
+                onClick: () =>
+                  window.open(
+                    `/api/print-payment-receipt?paymentId=${insertedId}`,
+                    "_blank",
+                    "noopener"
+                  ),
+              }
+            : undefined,
+      });
       // BUG FIX 11: don't push + refresh (causes warning on unmounted component)
       // Use replace — navigates cleanly without stacking history
       //

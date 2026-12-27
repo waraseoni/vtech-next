@@ -13,9 +13,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Valid clientId chahiye" }, { status: 400 });
   }
 
+  const includeSettled = req.nextUrl.searchParams.get("includeSettled") === "1";
+
   try {
     const { bills } = await fetchClientAllocationData(clientId);
-    return NextResponse.json({ bills });
+    const filtered = includeSettled ? bills : bills.filter((b) => b.remaining > 0.009);
+    return NextResponse.json({ bills: filtered, settledCount: bills.length - filtered.length });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Bills load fail" },

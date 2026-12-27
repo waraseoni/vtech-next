@@ -34,6 +34,9 @@ import { toast as sonnerToast } from "sonner";
 
 type ToastOpts = { duration?: number; id?: string };
 
+/** Sonner action button (e.g. "Receipt" one-tap after payment save). */
+type ToastAction = { label: string; onClick: () => void };
+
 /** Is window ke andar dobara aaya to naya toast nahi, pehle wala update. */
 const REPEAT_WINDOW_MS = 4000;
 
@@ -81,8 +84,11 @@ function optsFor(
 
 export const toast = {
   /** Save confirmations — har call apna toast (dedupe nahi, stack sahi hai) */
-  success: (msg: string, opts?: ToastOpts) =>
-    sonnerToast.success(msg, { duration: opts?.duration ?? 3000 }),
+  success: (msg: string, opts?: ToastOpts & { action?: ToastAction }) =>
+    sonnerToast.success(msg, {
+      duration: opts?.duration ?? 3000,
+      action: opts?.action,
+    }),
 
   /** Error — persistent (user dismiss kare tabhi hat-ta hai) */
   error: (msg: string, opts?: ToastOpts) => sonnerToast.error(msg, optsFor(msg, Infinity, opts)),

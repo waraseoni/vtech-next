@@ -428,3 +428,16 @@ describe("AI supplier due awareness", () => {
     expect(prompt).toContain("Custom manual rate 0–100%");
   });
 });
+
+// Payment receipt surface (AGENTS.md golden rule: naya route = AI context + clamp).
+describe("AI payment receipt awareness", () => {
+  it("prompt receipt route, PAY-{id} convention aur access rules batata hai", () => {
+    const prompt = buildSystemPrompt("staff");
+
+    expect(prompt).toContain("/api/print-payment-receipt?paymentId=");
+    expect(prompt).toContain("PAY-{id}");
+    expect(prompt).toContain("remaining due");
+    expect(prompt).toContain("/my-account/payments");
+    expect(prompt).toContain("add-payment success toast");
+  });
+});
