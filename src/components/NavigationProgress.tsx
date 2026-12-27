@@ -56,10 +56,19 @@ export default function NavigationProgress() {
     };
 
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
         return;
       }
-      const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      const anchor = (e.target as HTMLElement | null)?.closest?.(
+        "a[href]"
+      ) as HTMLAnchorElement | null;
       if (!anchor) return;
       if (anchor.target && anchor.target !== "_self") return;
       const href = anchor.getAttribute("href") || "";
