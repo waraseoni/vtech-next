@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.97.3](https://github.com/waraseoni/vtech-next/compare/v1.97.2...v1.97.3) (2026-12-27)
+
+### Performance Improvements
+
+* fix hover prefetch flood, add navigation progress bar, SPA mobile tabs, and stream client view seed ([fb10af2](https://github.com/waraseoni/vtech-next/commit/fb10af2e70f39776efa5a0746e8ad016fe5a42b4))
+
 ## [1.97.2](https://github.com/waraseoni/vtech-next/compare/v1.97.1...v1.97.2) (2026-12-27)
 
 ### Bug Fixes
