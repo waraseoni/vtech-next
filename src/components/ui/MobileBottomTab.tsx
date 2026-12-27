@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { startNavigationProgress } from "@/components/NavigationProgress";
 // Sprint 4 #16: tab items central nav.config se
 import { MOBILE_TABS } from "@/config/nav.config";
 
@@ -43,7 +44,9 @@ export function MobileBottomTab({ onMore, onBack }: { onMore?: () => void; onBac
                 if (tab.key === "more") {
                   onMore?.();
                 } else {
-                  router.push(tab.href || "/");
+                  const target = tab.href || "/";
+                  if (pathname !== target) startNavigationProgress();
+                  router.push(target);
                 }
               }}
               className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[52px] ${

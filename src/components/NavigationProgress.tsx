@@ -3,10 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 
+const NAV_START_EVENT = "vtech:nav-start";
+
+export function startNavigationProgress() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(NAV_START_EVENT));
+  }
+}
+
 /**
  * Lightweight zero-dependency top navigation progress bar.
- * Starts immediately on internal <a> click so slow RSC responses never feel
- * frozen, and completes when `pathname` updates (or after a safety timeout).
+ * Starts immediately on internal <a> click or startNavigationProgress()
+ * (e.g. MobileBottomTab router.push) so slow RSC responses never feel frozen,
+ * and completes when `pathname` updates (or after a safety timeout).
  */
 export default function NavigationProgress() {
   const pathname = usePathname();
@@ -78,8 +87,10 @@ export default function NavigationProgress() {
     };
 
     document.addEventListener("click", onClick, true);
+    window.addEventListener(NAV_START_EVENT, startProgress);
     return () => {
       document.removeEventListener("click", onClick, true);
+      window.removeEventListener(NAV_START_EVENT, startProgress);
       clearTimers();
     };
   }, []);
@@ -89,7 +100,7 @@ export default function NavigationProgress() {
   return (
     <div
       aria-hidden="true"
-      className="fixed top-0 left-0 right-0 z-[9999] h-[2.5px] pointer-events-none bg-transparent"
+      className="fixed top-0 left-0 right-0 z-[99999] h-[3px] pointer-events-none bg-transparent"
     >
       <div
         className="h-full bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 shadow-[0_0_8px_rgba(59,130,246,0.7)] transition-all duration-150 ease-out"
