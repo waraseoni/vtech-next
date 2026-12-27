@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.97.2](https://github.com/waraseoni/vtech-next/compare/v1.97.1...v1.97.2) (2026-12-27)
+
+### Bug Fixes
+
+* **mobile:** prevent pull-to-refresh when scrolling AI chat on mobile ([a995e7f](https://github.com/waraseoni/vtech-next/commit/a995e7f59b17c6ab3be7c23792b142d816842d9c))
+
 ## [1.97.1](https://github.com/waraseoni/vtech-next/compare/v1.97.0...v1.97.1) (2026-12-27)
 
 ### Bug Fixes
