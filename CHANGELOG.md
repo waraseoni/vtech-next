@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.97.4](https://github.com/waraseoni/vtech-next/compare/v1.97.3...v1.97.4) (2026-12-27)
+
+### Bug Fixes
+
+* trigger NavigationProgress on mobile bottom tab navigation ([e8d13f9](https://github.com/waraseoni/vtech-next/commit/e8d13f9bf8951b1ea0efaa32c538dc12ca042517))
+
 ## [1.97.3](https://github.com/waraseoni/vtech-next/compare/v1.97.2...v1.97.3) (2026-12-27)
 
 ### Performance Improvements
