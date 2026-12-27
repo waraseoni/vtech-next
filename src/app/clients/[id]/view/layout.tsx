@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Users } from "lucide-react";
 import PageLoader from "@/components/PageLoader";
 import { fetchClientDetailData, type ClientDetail } from "../../clientDetailQueries";
-import { loadClientSeed } from "@/lib/server-client-seed";
+import { fetchClientSeedData, requireClientSeedAuth } from "@/lib/server-client-seed";
 import ClientDetailSeedProvider from "./ClientDetailSeedProvider";
 
 // Client profile ka pehla paint server par — pehle mount par 8 parallel client
@@ -35,8 +35,8 @@ export default async function ClientViewLayout({
   children: React.ReactNode;
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
-  const seedPromise: Promise<ClientDetail | null> = loadClientSeed<ClientDetail>(
+  const [{ id }] = await Promise.all([params, requireClientSeedAuth()]);
+  const seedPromise: Promise<ClientDetail | null> = fetchClientSeedData<ClientDetail>(
     id,
     "Client view",
     fetchClientDetailData

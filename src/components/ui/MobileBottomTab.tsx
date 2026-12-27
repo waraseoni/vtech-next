@@ -1,12 +1,13 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 // Sprint 4 #16: tab items central nav.config se
 import { MOBILE_TABS } from "@/config/nav.config";
 
 export function MobileBottomTab({ onMore, onBack }: { onMore?: () => void; onBack?: () => void }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   // AI full-screen surface: composer screen ke bottom par hota hai, tab bar
   // uske upar aa kar send button / FAQ chips ko daba deta tha. Isliye /ai par
@@ -42,7 +43,7 @@ export function MobileBottomTab({ onMore, onBack }: { onMore?: () => void; onBac
                 if (tab.key === "more") {
                   onMore?.();
                 } else {
-                  window.location.href = tab.href || "/";
+                  router.push(tab.href || "/");
                 }
               }}
               className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl transition-all min-w-[52px] ${

@@ -1,7 +1,8 @@
 # Performance Improvement Plan — Page Load & Post-Click Redirects (Free / OSS Only)
 
 > Created: 2026-12-06
-> Status: **Planned**
+> Updated: 2026-12-28
+> Status: **In Progress (Core Client/Nav Fixes Implemented 2026-12-28)**
 > Companion findings: [`docs/PERF_REDIRECT_AND_LOAD_FINDINGS_2026-12-06.md`](../PERF_REDIRECT_AND_LOAD_FINDINGS_2026-12-06.md)
 > Prior completed waves: [`docs/plans/perf_improvement_plan_2026-12-01.md`](./perf_improvement_plan_2026-12-01.md) (Waves 1–3 complete)
 > Budget constraint: **₹0 — free & open-source tools/code only.**
@@ -117,3 +118,22 @@
 4. `npm run verify:data` (mandatory for Phase C3 / D2 schema work)
 5. Test-env `npm run build` + `npm run perf:build-budget` (ensure precache `<= 8192 KiB`, chunks `<= 8.5 MB`, root boot `<= 512 KB`)
 6. `npm run perf:check` against `.env.local.test` (and `npm run analyze` to verify chunk reductions)
+
+---
+
+## Implemented Updates (2026-12-28)
+
+1. **Hover Prefetch Timer Cleanup (`src/app/RootClient.tsx`):**
+   - Added `mouseout` listener to cancel pending `120ms` `router.prefetch()` timers so fast cursor sweeps over `/jobs` or `/clients` links no longer flood Vercel Hobby concurrency.
+   - Moved `done.add(href)` inside the fired callback/immediate path and skipped prefetch on `saveData` / `2g` / `slow-2g` connections.
+2. **Global Top Navigation Progress Bar (`src/components/NavigationProgress.tsx`, `src/app/Providers.tsx`):**
+   - Added a zero-dependency top progress bar that starts immediately on internal `<a>` clicks and completes on `usePathname()` change (with 10s safety timeout).
+3. **SPA Mobile Bottom Tabs (`src/components/ui/MobileBottomTab.tsx`):**
+   - Replaced `window.location.href` with `useRouter().push(...)` so mobile tab switches preserve React Query cache and app shell without full-page reloads.
+4. **Parallel Auth + Streaming Seed on Client View (`src/app/clients/[id]/view/layout.tsx`):**
+   - Replaced blocking `loadClientSeed()` with `Promise.all([params, requireClientSeedAuth()])` + `fetchClientSeedData()`, allowing the `Suspense` skeleton (`clients/[id]/loading.tsx`) to stream immediately.
+   - *(Note: `src/app/jobs/[id]/loading.tsx` and `src/app/clients/[id]/loading.tsx` already cover `/jobs/[id]/view` and `/clients/[id]/view`.)*
+5. **Remaining Owner/Later Items:**
+   - Syncing `profiles.role` into Supabase JWT `app_metadata` claims (requires Postgres migration/trigger applied by owner).
+   - Free external `/api/health` keep-alive ping (e.g., UptimeRobot / cron-job.org every 5 min during shop hours) to prevent `bom1` + Supabase cold starts.
+   - Converting remaining `await logActivity(...)` calls on mutation/redirect paths to `void logActivity(...)` and parallelizing `jobs/[id]/edit` inserts.

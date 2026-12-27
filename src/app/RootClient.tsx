@@ -1463,15 +1463,24 @@ export default function RootClient({
 
     const prefetch = (href: string, delayMs: number) => {
       if (!href.startsWith("/") || href.startsWith("//") || done.has(href)) return;
-      done.add(href);
+      // Skip prefetch on data-saver / 2G connections to avoid saturating bandwidth.
+      const conn = (
+        navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+      ).connection;
+      if (conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "slow-2g")
+        return;
+
       if (delayMs <= 0) {
+        done.add(href);
         router.prefetch(href);
         return;
       }
+      if (timers.has(href)) return;
       // 120ms delay: accidental sweep (sidebar ke 20 links par mouse le jaana)
       // par mass-fetch na ho — ruk kar hover hi prefetch kare.
       const t = window.setTimeout(() => {
         timers.delete(href);
+        done.add(href);
         router.prefetch(href);
       }, delayMs);
       timers.set(href, t);
@@ -1483,6 +1492,14 @@ export default function RootClient({
     };
 
     const onHover = (e: MouseEvent) => prefetch(hrefOf(e.target), 120);
+    const onMouseOut = (e: MouseEvent) => {
+      const href = hrefOf(e.target);
+      const t = href ? timers.get(href) : undefined;
+      if (t !== undefined) {
+        window.clearTimeout(t);
+        timers.delete(href);
+      }
+    };
     const onPointerDown = (e: PointerEvent) => {
       // Mouse ka hover path pehle hi cover karta hai; sirf touch/pen.
       if (e.pointerType === "mouse") return;
@@ -1492,10 +1509,12 @@ export default function RootClient({
     const onFocusIn = (e: FocusEvent) => prefetch(hrefOf(e.target), 0);
 
     document.addEventListener("mouseover", onHover);
+    document.addEventListener("mouseout", onMouseOut);
     document.addEventListener("pointerdown", onPointerDown, { passive: true });
     document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("mouseover", onHover);
+      document.removeEventListener("mouseout", onMouseOut);
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("focusin", onFocusIn);
       timers.forEach((t) => window.clearTimeout(t));
