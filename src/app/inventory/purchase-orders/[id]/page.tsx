@@ -890,7 +890,7 @@ export default function PurchaseOrderDetailPage() {
       {showReceive && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
           <div
-            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm"
             onClick={() => !acting && setShowReceive(false)}
           />
           <div className="relative w-full max-w-2xl bg-panel border border-app rounded-2xl overflow-hidden shadow-2xl shadow-black/50 max-h-[90vh] flex flex-col">
@@ -1168,7 +1168,7 @@ export default function PurchaseOrderDetailPage() {
       {showCorrectPrice && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
           <div
-            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm"
             onClick={() => !correctBusy && setShowCorrectPrice(false)}
           />
           <div className="relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-app bg-panel shadow-2xl shadow-black/50">

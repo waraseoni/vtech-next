@@ -173,10 +173,13 @@ export default function PurchaseOrdersPage() {
             "purchase_order_id",
             poRows.map((p) => p.id)
           );
-        const { data: prodRes } = await supabase
-          .from("product_list")
-          .select("id, name, cost_price, price")
-          .in("id", [...new Set((itRes || []).map((i) => i.product_id))]);
+        const prodIds = [...new Set((itRes || []).map((i) => i.product_id))];
+        const { data: prodRes } = prodIds.length
+          ? await supabase
+              .from("product_list")
+              .select("id, name, cost_price, price")
+              .in("id", prodIds)
+          : { data: [] as Array<{ id: number; name: string; cost_price: number; price: number }> };
         const prodMap = new Map(
           (prodRes || []).map(
             (p: { id: number; name: string; cost_price: number; price: number }) => [p.id, p]
@@ -498,7 +501,7 @@ export default function PurchaseOrdersPage() {
             backgroundSize: "24px 24px",
           }}
         />
-        <div className="absolute -top-16 -right-16 w-64 h-64 bg-emerald-600/8 rounded-full blur-3xl" />
+        <div className="hidden sm:block absolute -top-16 -right-16 w-64 h-64 bg-emerald-600/8 rounded-full blur-3xl pointer-events-none" />
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -529,7 +532,7 @@ export default function PurchaseOrdersPage() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link
                 href="/suppliers"
                 className="flex items-center gap-1.5 px-3 py-2 bg-panel hover:bg-panel-2 border border-app text-muted hover:text-white rounded-xl text-xs font-bold transition-all"
@@ -620,14 +623,14 @@ export default function PurchaseOrdersPage() {
               className="w-full pl-10 pr-10 py-2.5 bg-panel border border-app text-app-2 placeholder-slate-600 rounded-xl text-sm focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all"
             />
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 overflow-x-auto pb-1">
             {(
               ["all", "pending", "ordered", "partially_received", "received", "cancelled"] as const
             ).map((f) => (
               <button
                 key={f}
                 onClick={() => setStatusF(f)}
-                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all ${
+                className={`shrink-0 whitespace-nowrap px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all ${
                   statusF === f
                     ? "bg-emerald-600 text-white border-emerald-600"
                     : "bg-panel text-muted-2 border-app hover:border-emerald-500/30 hover:text-muted"
@@ -712,7 +715,7 @@ export default function PurchaseOrdersPage() {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/inventory/purchase-orders/${po.id}`}
                         title="View PO"
@@ -1118,7 +1121,7 @@ function CreatePOModal({
         if (e.target === overlayRef.current) onClose();
       }}
     >
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm" />
       <div
         className="relative w-full sm:max-w-2xl bg-panel border border-app sm:rounded-2xl rounded-t-3xl overflow-hidden shadow-2xl shadow-black/50 max-h-[calc(100dvh-72px)] md:max-h-[90vh] flex flex-col"
         style={{ animation: "slideUp 0.22s cubic-bezier(0.34,1.56,0.64,1)" }}
@@ -1400,7 +1403,7 @@ function ReceiveStockModal({
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/75 sm:backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-2xl bg-panel border border-app rounded-2xl overflow-hidden shadow-2xl shadow-black/50 max-h-[90vh] flex flex-col">
         <div className="h-0.5 w-full bg-gradient-to-r from-emerald-500 to-teal-600" />
         <div className="flex items-center justify-between px-5 py-4 border-b border-app">

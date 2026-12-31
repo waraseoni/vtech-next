@@ -2973,4 +2973,11 @@ html[data-theme] select.ai-provider-select {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+
+  /* Decorative hero/background blur blobs create oversized GPU compositor
+     layers on mobile browsers (causing lag and white-screen OOM crashes). */
+  .blur-3xl,
+  .blur-2xl {
+    display: none !important;
+  }
 }

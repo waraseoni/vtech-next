@@ -97,10 +97,13 @@ export async function fetchPurchaseOrdersSeed(
         "purchase_order_id",
         poRows.map((p) => p.id)
       );
-    const { data: prodRes } = await supabase
-      .from("product_list")
-      .select("id, name, cost_price, price")
-      .in("id", [...new Set((itRes || []).map((i) => i.product_id))]);
+    const prodIds = [...new Set((itRes || []).map((i) => i.product_id))];
+    const { data: prodRes } = prodIds.length
+      ? await supabase
+          .from("product_list")
+          .select("id, name, cost_price, price")
+          .in("id", prodIds)
+      : { data: [] as Array<{ id: number; name: string; cost_price: number; price: number }> };
     const prodMap = new Map(
       (prodRes || []).map((p: { id: number; name: string; cost_price: number; price: number }) => [
         p.id,
