@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## [1.98.0](https://github.com/waraseoni/vtech-next/compare/v1.97.4...v1.98.0) (2026-12-31)
+
+### Features
+
+* **receipt:** send WhatsApp payment receipt to client mobile with improved message ([6c1caa8](https://github.com/waraseoni/vtech-next/commit/6c1caa88e7f0be12d9b7b0d5cd3df3b28035049c))
+
+### Performance Improvements
+
+* **mobile:** disable heavy blur layers on mobile and fix PO page overflow ([4bcc329](https://github.com/waraseoni/vtech-next/commit/4bcc329ca5fd46b54c4a0a49d38063698b03fb0a))
+
 ## [1.97.4](https://github.com/waraseoni/vtech-next/compare/v1.97.3...v1.97.4) (2026-12-27)
 
 ### Bug Fixes
