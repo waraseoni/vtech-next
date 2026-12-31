@@ -207,11 +207,15 @@ export function validatePaymentAllocations(
       const d = entry.draft;
       const bill = bills.find((b) => b.sourceType === d.sourceType && b.sourceId === d.sourceId);
       if (!bill) {
-        errors.push(`${d.label || d.sourceCode || `Bill #${d.sourceId}`} available nahi hai (settled ya delete).`);
+        errors.push(
+          `${d.label || d.sourceCode || `Bill #${d.sourceId}`} available nahi hai (settled ya delete).`
+        );
         continue;
       }
       if (bill.remaining <= 0.009) {
-        errors.push(`${d.label || d.sourceCode || `Bill #${d.sourceId}`} fully settle ho chuka hai.`);
+        errors.push(
+          `${d.label || d.sourceCode || `Bill #${d.sourceId}`} fully settle ho chuka hai.`
+        );
         continue;
       }
       if (entry.paise > toPaise(bill.remaining)) {

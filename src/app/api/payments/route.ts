@@ -81,10 +81,7 @@ export async function DELETE(req: NextRequest) {
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "admin" && session.role !== "developer") {
-    return NextResponse.json(
-      { error: "Sirf admin payment delete kar sakta hai" },
-      { status: 403 }
-    );
+    return NextResponse.json({ error: "Sirf admin payment delete kar sakta hai" }, { status: 403 });
   }
 
   const rawId = req.nextUrl.searchParams.get("id");

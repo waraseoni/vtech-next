@@ -80,7 +80,8 @@ export async function GET(request: NextRequest) {
   const prevLimitStr = prevLimit.toISOString().split("T")[0];
 
   const attrKey = mode === "created" ? "date_created" : "date_completed";
-  const jobSelect = "id, job_id, item, mechanic_commission_amount, status, date_created, date_completed";
+  const jobSelect =
+    "id, job_id, item, mechanic_commission_amount, status, date_created, date_completed";
   const jobsCreated =
     mode === "created"
       ? pageAll(
@@ -105,48 +106,48 @@ export async function GET(request: NextRequest) {
   // 2. Fetch Data for Opening Balance & Period
   const [prevAtt, prevComm, prevAdv, allAtt, jobsCreatedData, jobsDeliveredData, allAdv] =
     await Promise.all([
-    pageAll(
-      supabase
-        .from("attendance_list")
-        .select("curr_date, status")
-        .eq("mechanic_id", id)
-        .in("status", [1, 3])
-        .lte("curr_date", prevLimitStr)
-    ),
-    pageAll(
-      supabase
-        .from("transaction_list")
-        .select("mechanic_commission_amount")
-        .eq("mechanic_id", id)
-        .eq("status", 5)
-        .lte("date_completed", prevLimitStr + " 23:59:59")
-    ),
-    pageAll(
-      supabase
-        .from("advance_payments")
-        .select("amount")
-        .eq("mechanic_id", id)
-        .lte("date_paid", prevLimitStr)
-    ),
-    pageAll(
-      supabase
-        .from("attendance_list")
-        .select("curr_date, status")
-        .eq("mechanic_id", id)
-        .gte("curr_date", from)
-        .lte("curr_date", to)
-    ),
-    jobsCreated,
-    jobsDelivered,
-    pageAll(
-      supabase
-        .from("advance_payments")
-        .select("amount, date_paid")
-        .eq("mechanic_id", id)
-        .gte("date_paid", from)
-        .lte("date_paid", to)
-    ),
-  ]);
+      pageAll(
+        supabase
+          .from("attendance_list")
+          .select("curr_date, status")
+          .eq("mechanic_id", id)
+          .in("status", [1, 3])
+          .lte("curr_date", prevLimitStr)
+      ),
+      pageAll(
+        supabase
+          .from("transaction_list")
+          .select("mechanic_commission_amount")
+          .eq("mechanic_id", id)
+          .eq("status", 5)
+          .lte("date_completed", prevLimitStr + " 23:59:59")
+      ),
+      pageAll(
+        supabase
+          .from("advance_payments")
+          .select("amount")
+          .eq("mechanic_id", id)
+          .lte("date_paid", prevLimitStr)
+      ),
+      pageAll(
+        supabase
+          .from("attendance_list")
+          .select("curr_date, status")
+          .eq("mechanic_id", id)
+          .gte("curr_date", from)
+          .lte("curr_date", to)
+      ),
+      jobsCreated,
+      jobsDelivered,
+      pageAll(
+        supabase
+          .from("advance_payments")
+          .select("amount, date_paid")
+          .eq("mechanic_id", id)
+          .gte("date_paid", from)
+          .lte("date_paid", to)
+      ),
+    ]);
 
   // created mode: created-in-period jobs (display + generated) UNION delivered-in-period
   // jobs (payable credit) — matches mechanics/ledger/[id] page. Cross-period jobs

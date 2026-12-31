@@ -299,7 +299,17 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
         (p.payment_mode || "").toLowerCase().includes(term)
       );
     });
-  }, [payments, fromDate, toDate, clientFilter, modeFilter, typeFilter, refFilter, search, clientMap]);
+  }, [
+    payments,
+    fromDate,
+    toDate,
+    clientFilter,
+    modeFilter,
+    typeFilter,
+    refFilter,
+    search,
+    clientMap,
+  ]);
 
   const totalPages = itemsPerPage === -1 ? 1 : Math.ceil(filtered.length / itemsPerPage);
   const paginated = useMemo(

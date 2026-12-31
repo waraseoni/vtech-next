@@ -1610,9 +1610,7 @@ function TodaySummaryCard({ summary }: { summary: TodaySummary }) {
           <p className="mt-2 text-sm font-black text-amber-400">
             {inr(summary.pendingCollection, 2)}
           </p>
-          <p className="mt-1 text-[10px] font-bold text-muted-2">
-            Clients with outstanding due
-          </p>
+          <p className="mt-1 text-[10px] font-bold text-muted-2">Clients with outstanding due</p>
         </Link>
       </div>
     </section>
