@@ -20,6 +20,7 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  HandCoins,
   HelpCircle,
   History,
   Images,
@@ -241,6 +242,7 @@ const SIDEBAR_LEAF_DEFS = {
   expenses: { label: "Expenses", href: "/expenses", icon: DollarSign },
   salary: { label: "Salary", href: "/mechanics/salary", icon: Coins, adminOnly: true },
   advance: { label: "Advance", href: "/advance", icon: DollarSign },
+  myAdvance: { label: "My Advance", href: "/my-advance", icon: HandCoins },
   lenders: { label: "Lenders", href: "/lenders", icon: History },
 
   // ── People ─────────────────────────────────────────────────────────────────
@@ -514,7 +516,16 @@ const reportsSubmenu = (...order: (keyof typeof REPORT_GROUPS)[]): SidebarSubmen
 export const CLASSIC_SIDEBAR_LAYOUT: SidebarLayout = [
   {
     kind: "top",
-    keys: ["dashboard", "attendance", "messages", "jobs", "sales", "clients", "enquiries"],
+    keys: [
+      "dashboard",
+      "attendance",
+      "messages",
+      "jobs",
+      "sales",
+      "clients",
+      "enquiries",
+      "myAdvance",
+    ],
   },
   {
     kind: "section",
@@ -610,7 +621,7 @@ export const CLASSIC_SIDEBAR_LAYOUT: SidebarLayout = [
 
 // ─── Grouped layout — naya flow-based menu ─────────────────────────────────
 export const GROUPED_SIDEBAR_LAYOUT: SidebarLayout = [
-  { kind: "top", keys: ["dashboard", "messages", "attendance"] },
+  { kind: "top", keys: ["dashboard", "messages", "attendance", "myAdvance"] },
   {
     kind: "section",
     label: "Operations",

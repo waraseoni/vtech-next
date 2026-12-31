@@ -31,6 +31,8 @@ import {
   Coins,
   PackageX,
   MapPin,
+  Receipt,
+  Wallet,
 } from "lucide-react";
 
 // --- Types ---
@@ -203,6 +205,25 @@ const REPORTS: ReportItem[] = [
     icon: <BarChart2 size={16} />,
     category: "Finance & Accounts",
     color: "from-emerald-600 to-teal-700",
+    isNew: true,
+  },
+
+  {
+    title: "Daily Payments",
+    description: "Din ka payment collection — mode-wise, date change ke saath.",
+    href: "/reports/daily-payments",
+    icon: <Receipt size={16} />,
+    category: "Finance & Accounts",
+    color: "from-emerald-500 to-teal-600",
+    isNew: true,
+  },
+  {
+    title: "Client Payment Report",
+    description: "Client-wise payments, date range aur client search ke saath.",
+    href: "/reports/client-payment",
+    icon: <Wallet size={16} />,
+    category: "Finance & Accounts",
+    color: "from-amber-500 to-orange-600",
     isNew: true,
   },
 

@@ -5,7 +5,7 @@
 //   grouped — naya flow-based menu
 // User sidebar footer ke toggle se layout badal sakta hai (useSidebarMenu).
 // Detail: docs/plans/sidebar_menu_ia_plan_2026-12-31.md
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -91,6 +91,12 @@ function isSubmenuAllowed(def: SidebarSubmenu, ctx: NavCtx): boolean {
   return true;
 }
 
+/** Current page is submenu ke andar hai? (open state ke liye) */
+function pathMatchesSubmenu(def: SidebarSubmenu, pathname: string): boolean {
+  if (def.basePath && pathname.startsWith(def.basePath)) return true;
+  return (def.matchPaths || []).some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
+
 function isLeafActive(leaf: SidebarLeaf, pathname: string): boolean {
   if (leaf.activeCheck) return leaf.activeCheck(pathname);
   if (!leaf.href) return false;
@@ -155,10 +161,15 @@ function SidebarSubMenu({
   ctx: NavCtx;
 }) {
   const { pathname, collapsed, onExpand } = ctx;
-  const [open, setOpen] = useState(() => {
-    if (def.basePath && pathname.startsWith(def.basePath)) return true;
-    return (def.matchPaths || []).some((p) => pathname === p || pathname.startsWith(p + "/"));
-  });
+  const [open, setOpen] = useState(() => pathMatchesSubmenu(def, pathname));
+
+  // Deep link / navbar search / back-forward par current page wala submenu
+  // khud khul jaye. (User ka manually band kiya hua submenu same route par
+  // dobara nahi khulta — effect sirf pathname ya def badalne par chalta hai.)
+  useEffect(() => {
+    if (pathMatchesSubmenu(def, pathname)) setOpen(true);
+  }, [pathname, def]);
+
   const Icon = def.icon;
   return (
     <li>

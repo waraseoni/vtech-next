@@ -189,8 +189,12 @@ export default function RootClient({
   // Sprint 4 #19: density (compact/comfortable, persisted)
   const { density, setDensity } = useDensity();
 
-  // Sidebar layout preference: classic (purana) ya grouped (naya).
-  const { menuLayout, toggleMenuLayout } = useSidebarMenu();
+  // Sidebar default layout: admin/developer → grouped (naya), staff/customer →
+  // classic. User ka toggle choice (localStorage) hamesha default ko overrule
+  // karta hai.
+  const defaultMenuLayout =
+    profile?.role === "admin" || profile?.role === "developer" ? "grouped" : "classic";
+  const { menuLayout, toggleMenuLayout } = useSidebarMenu(defaultMenuLayout);
 
   // ── Unread messages badge (sidebar Messages icon) ─────────────────────────
   const [unreadCount, setUnreadCount] = useState(0);
