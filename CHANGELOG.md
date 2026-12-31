@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.102.0](https://github.com/waraseoni/vtech-next/compare/v1.101.0...v1.102.0) (2026-12-31)
+
+### Features
+
+* **sidebar:** role-based default menu layout and follow-up docs ([bf443e6](https://github.com/waraseoni/vtech-next/commit/bf443e63f0d8961a6990676eca0fb5a13095184f))
+
 ## [1.101.0](https://github.com/waraseoni/vtech-next/compare/v1.100.0...v1.101.0) (2026-12-31)
 
 ### Features
