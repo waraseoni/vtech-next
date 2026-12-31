@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.99.0](https://github.com/waraseoni/vtech-next/compare/v1.98.0...v1.99.0) (2026-12-31)
+
+### Features
+
+* **payments:** settlement guards, payment UX, dashboard today card and mechanic ledger print fix ([3cf44a8](https://github.com/waraseoni/vtech-next/commit/3cf44a80124d6871ddbd54d26f7a69ee5f4f4257))
+
 ## [1.98.0](https://github.com/waraseoni/vtech-next/compare/v1.97.4...v1.98.0) (2026-12-31)
 
 ### Features
