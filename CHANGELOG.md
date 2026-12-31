@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.101.0](https://github.com/waraseoni/vtech-next/compare/v1.100.0...v1.101.0) (2026-12-31)
+
+### Features
+
+* **staff:** advance requests, loan/EMI plans, monthly payout and prepayments ([45f584b](https://github.com/waraseoni/vtech-next/commit/45f584bc9ec7daf509b6ca22924759e3be3581c5))
+
 ## [1.100.0](https://github.com/waraseoni/vtech-next/compare/v1.99.0...v1.100.0) (2026-12-31)
 
 ### Features
