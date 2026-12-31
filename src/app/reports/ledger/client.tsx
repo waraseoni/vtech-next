@@ -115,6 +115,7 @@ type SalaryDetail = {
   salary_earned: number | string;
 };
 type AdvancePayment = {
+  id?: number;
   date_paid: string;
   mechanic_name: string;
   amount: number | string;
@@ -1766,7 +1767,7 @@ export default function LedgerReportClient({ fromDate, toDate, initial }: Props)
         >
           <thead>
             <tr>
-              {["Date", "Staff", "Amount", "Reason", "Mode"].map((h) => (
+              {["Payment ID", "Date", "Staff", "Amount", "Reason", "Mode"].map((h) => (
                 <th key={h} className={thCls}>
                   {h}
                 </th>
@@ -1776,13 +1777,16 @@ export default function LedgerReportClient({ fromDate, toDate, initial }: Props)
           <tbody>
             {advancePayments.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-muted-2">
+                <td colSpan={6} className="py-10 text-center text-muted-2">
                   Koi advance nahi mila.
                 </td>
               </tr>
             ) : (
               advancePayments.map((a, i) => (
                 <tr key={i} className={trCls}>
+                  <td className={`${tdCls} whitespace-nowrap font-mono text-blue-300 font-bold`}>
+                    {a.id != null ? `#${a.id}` : "—"}
+                  </td>
                   <td className={`${tdCls} whitespace-nowrap`}>{safeFormatDate(a.date_paid)}</td>
                   <td className={tdCls}>{a.mechanic_name}</td>
                   <td className={`${tdCls} text-right text-red-400 font-bold tabular-nums`}>
@@ -1797,7 +1801,7 @@ export default function LedgerReportClient({ fromDate, toDate, initial }: Props)
           {advancePayments.length > 0 && (
             <tfoot>
               <tr className="border-t border-app bg-panel-2">
-                <td colSpan={2} className={`${tdCls} text-right font-extrabold`}>
+                <td colSpan={3} className={`${tdCls} text-right font-extrabold`}>
                   Total
                 </td>
                 <td className={`${tdCls} text-right text-red-400 font-black tabular-nums`}>

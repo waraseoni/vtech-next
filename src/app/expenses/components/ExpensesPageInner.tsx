@@ -32,7 +32,10 @@ import {
   FileText,
   Link2,
   Truck,
+  MessageCircle,
 } from "lucide-react";
+import { openWhatsApp } from "@/lib/whatsapp";
+import { staffAdvanceMessage } from "@/lib/staff-whatsapp";
 import { periodKeyOf, type ExpenseBill, type ExpenseBillsPayload } from "@/lib/expense-bills";
 import RecurringExpensesPanel from "./RecurringExpensesPanel";
 
@@ -239,7 +242,7 @@ export default function ExpensesPageInner({
         supabase
           .from("mechanic_list")
           .select(
-            "id, firstname, middlename, lastname, designation, status, delete_flag, image_path"
+            "id, firstname, middlename, lastname, designation, status, delete_flag, image_path, contact"
           )
           .eq("status", 1)
           .eq("delete_flag", 0)
@@ -370,6 +373,8 @@ export default function ExpensesPageInner({
         mechanic?.designation || "",
         payment.reason || "",
         payment.date_paid,
+        `#${payment.id}`,
+        `payment #${payment.id}`,
       ]
         .join(" ")
         .toLowerCase();
@@ -842,7 +847,7 @@ export default function ExpensesPageInner({
                 className="w-full pl-8 pr-3 py-2 bg-app border border-app rounded-xl text-xs font-medium text-white outline-none focus:border-blue-500/60 transition-all placeholder:text-app [color-scheme:dark]"
                 placeholder={
                   tab === "staff"
-                    ? "Staff name ya note search karo"
+                    ? "Staff name, payment ID ya note search karo"
                     : "Category ya remarks search karo"
                 }
               />
@@ -948,6 +953,7 @@ export default function ExpensesPageInner({
                   <thead>
                     <tr className="bg-app border-b border-app text-[10px] font-bold uppercase text-muted tracking-wider select-none">
                       <th className="py-2.5 px-3 text-center w-10">#</th>
+                      <th className="py-2.5 px-3">Payment ID</th>
                       <th className="py-2.5 px-3">Staff</th>
                       <th className="py-2.5 px-3">Date</th>
                       <th className="py-2.5 px-3">Note</th>
@@ -962,6 +968,11 @@ export default function ExpensesPageInner({
                         <tr key={payment.id} className="hover:bg-blue-500/[0.02] transition-colors">
                           <td className="py-2.5 px-3 text-center text-muted font-bold text-[10px]">
                             {i + 1}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="font-mono font-bold text-blue-300 bg-blue-500/10 border border-blue-500/25 rounded-md px-1.5 py-0.5 text-[10px] whitespace-nowrap">
+                              #{payment.id}
+                            </span>
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2 min-w-0">
@@ -991,6 +1002,26 @@ export default function ExpensesPageInner({
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center gap-1">
+                              {mechanic?.contact && (
+                                <button
+                                  onClick={() =>
+                                    openWhatsApp(
+                                      mechanic.contact as string,
+                                      staffAdvanceMessage({
+                                        name: mechanicName(mechanic),
+                                        amount: payment.amount,
+                                        datePaid: payment.date_paid,
+                                        paymentId: payment.id,
+                                        reason: payment.reason,
+                                      })
+                                    )
+                                  }
+                                  className="p-1 text-muted hover:text-green-400 hover:bg-green-500/10 rounded-md transition-all"
+                                  title="WhatsApp par bhejo"
+                                >
+                                  <MessageCircle size={11} />
+                                </button>
+                              )}
                               <button
                                 onClick={() => openEditStaff(payment)}
                                 className="p-1 text-muted hover:text-blue-400 hover:bg-blue-500/10 rounded-md transition-all"
@@ -1014,7 +1045,7 @@ export default function ExpensesPageInner({
                   <tfoot>
                     <tr className="bg-app border-t border-app font-bold text-xs">
                       <td
-                        colSpan={4}
+                        colSpan={5}
                         className="py-2.5 px-3 text-right uppercase tracking-wider text-muted text-[10px]"
                       >
                         Total ({filteredStaffPayments.length} entries):
@@ -1082,6 +1113,9 @@ export default function ExpensesPageInner({
                         <p className="text-[9px] font-bold text-muted flex items-center gap-1 justify-end">
                           <Clock size={9} /> {fmtDate(payment.date_paid)}
                         </p>
+                        <p className="text-[9px] font-mono font-bold text-blue-300">
+                          Payment #{payment.id}
+                        </p>
                       </div>
                     </div>
 
@@ -1095,6 +1129,26 @@ export default function ExpensesPageInner({
                           <p className="text-[11px] text-app-2 truncate">{payment.reason || "—"}</p>
                         </div>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
+                          {mechanic?.contact && (
+                            <button
+                              onClick={() =>
+                                openWhatsApp(
+                                  mechanic.contact as string,
+                                  staffAdvanceMessage({
+                                    name: mechanicName(mechanic),
+                                    amount: payment.amount,
+                                    datePaid: payment.date_paid,
+                                    paymentId: payment.id,
+                                    reason: payment.reason,
+                                  })
+                                )
+                              }
+                              className="p-1.5 text-muted hover:text-green-400 hover:bg-green-500/10 rounded-lg transition-all"
+                              title="WhatsApp par bhejo"
+                            >
+                              <MessageCircle size={13} />
+                            </button>
+                          )}
                           <button
                             onClick={() => openEditStaff(payment)}
                             className="p-1.5 text-muted hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-all"
@@ -1307,7 +1361,7 @@ export default function ExpensesPageInner({
                 </div>
                 <div>
                   <h3 className="font-black text-white text-sm">
-                    {staffForm.id ? "Edit Staff Payment" : "Add Staff Payment"}
+                    {staffForm.id ? `Edit Staff Payment · #${staffForm.id}` : "Add Staff Payment"}
                   </h3>
                   <p className="text-[10px] text-muted">Staff ko diye advance ya salary payment</p>
                 </div>

@@ -898,6 +898,7 @@ export default function MechanicDetailPage() {
                     <thead className="bg-panel-2">
                       <tr className="text-[10px] font-black uppercase tracking-widest text-muted-2">
                         <th className="text-left px-4 py-3">Date</th>
+                        <th className="text-left px-4 py-3">Payment ID</th>
                         <th className="text-left px-4 py-3">Note</th>
                         <th className="text-right px-4 py-3">Amount</th>
                         <th className="text-center px-4 py-3">Type</th>
@@ -906,7 +907,7 @@ export default function MechanicDetailPage() {
                     <tbody className="divide-y divide-[#1a2234]">
                       {advances.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="px-4 py-12 text-center text-muted-2">
+                          <td colSpan={5} className="px-4 py-12 text-center text-muted-2">
                             <DollarSign size={32} className="mx-auto mb-2 text-app" />
                             <p>No payments found</p>
                           </td>
@@ -920,6 +921,11 @@ export default function MechanicDetailPage() {
                                 month: "short",
                                 year: "numeric",
                               })}
+                            </td>
+                            <td className="px-4 py-3 text-xs">
+                              <span className="font-mono font-bold text-blue-300 bg-blue-500/10 border border-blue-500/25 rounded-md px-1.5 py-0.5 text-[11px]">
+                                #{adv.id}
+                              </span>
                             </td>
                             <td className="px-4 py-3 text-muted">{adv.reason}</td>
                             <td className="px-4 py-3 text-right font-bold text-red-400">

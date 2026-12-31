@@ -117,6 +117,10 @@ const GENERATED_COLUMNS = {
   client_payments: ["net_amount"],
   // Step C: identity PK — backup me purana id ho to strip karna zaroori hai.
   payment_allocations: ["id"],
+  // migration 20261231_staff_advance_loans.sql
+  staff_advance_requests: ["id"],
+  staff_loans: ["id"],
+  staff_loan_payments: ["id"],
 };
 
 /**

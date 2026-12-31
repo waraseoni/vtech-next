@@ -30,6 +30,7 @@ export type Mechanic = {
   status: number;
   delete_flag: number;
   image_path: string | null;
+  contact: string | null;
 };
 
 export type AdvancePayment = {
@@ -60,7 +61,9 @@ export async function fetchExpensesPageData(): Promise<ExpensesPageData> {
   ] = await Promise.all([
     supabase
       .from("mechanic_list")
-      .select("id, firstname, middlename, lastname, designation, status, delete_flag, image_path")
+      .select(
+        "id, firstname, middlename, lastname, designation, status, delete_flag, image_path, contact"
+      )
       .eq("status", 1)
       .eq("delete_flag", 0)
       .order("firstname", { ascending: true }),
@@ -87,6 +90,7 @@ export async function fetchExpensesPageData(): Promise<ExpensesPageData> {
     status: Number(r.status) || 0,
     delete_flag: Number(r.delete_flag) || 0,
     image_path: (r.image_path as string | null) ?? null,
+    contact: (r.contact as string | null) ?? null,
   })) as Mechanic[];
 
   const staffPayments = ((staffData as DbRow[] | null) || []).map((r) => ({

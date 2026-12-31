@@ -441,3 +441,27 @@ describe("AI payment receipt awareness", () => {
     expect(prompt).toContain("add-payment success toast");
   });
 });
+
+describe("AI staff advance awareness", () => {
+  it("system prompt staff advance/loan/EMI workflow aur tables se aware hai", () => {
+    const prompt = buildSystemPrompt("admin");
+    expect(prompt).toContain("staff_advance_requests");
+    expect(prompt).toContain("/my-advance");
+    expect(prompt).toContain("EMI ka alag deduction NAHI");
+    expect(prompt).toContain("staff_loan_payments");
+    expect(prompt).toContain("Payment ID = advance_payments.id");
+    expect(prompt).toContain("WhatsApp");
+    expect(prompt).toContain("Convert Outstanding");
+    expect(prompt).toContain("EMI salary se kaat kar pay karo");
+    expect(prompt).toContain("EMI Due");
+    expect(prompt).toContain("Sabko Remind karo");
+    expect(prompt).toContain("Is Mahine ka Hisaab");
+    expect(prompt).toContain("sirf EMI katti hai");
+    expect(prompt).toContain("Month Pay");
+    expect(prompt).toContain("Month navigation");
+    expect(prompt).toContain("Reopen");
+    expect(prompt).toContain("Recorded EMI edit/delete");
+    expect(prompt).toContain("Prepayment / lump-sum");
+    expect(prompt).toContain("reduce_tenure");
+  });
+});

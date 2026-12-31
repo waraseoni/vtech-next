@@ -75,6 +75,11 @@ export const BACKUP_TABLES_ORDERED: RestoreTableOrder[] = [
   { table: "direct_sale_items", order: 7 },
   { table: "attendance_list", order: 7 },
   { table: "advance_payments", order: 7 },
+  // Staff advance request/loan/EMI — staff_loans → staff_advance_requests FK,
+  // staff_loan_payments → staff_loans FK (parent pehle).
+  { table: "staff_advance_requests", order: 7 },
+  { table: "staff_loans", order: 7 },
+  { table: "staff_loan_payments", order: 7 },
   { table: "mechanic_salary_history", order: 7 },
   { table: "mechanic_commission_history", order: 7 },
   // Step 8: Messaging + templates + logs
@@ -186,6 +191,8 @@ export const GENERATED_PK_CONFLICT_KEYS: Record<string, readonly string[]> = {
   staff_duty_schedule: ["mechanic_id", "effective_from"],
   // Step C: migration 20261130_payment_allocations.sql — identity PK + UNIQUE business key
   payment_allocations: ["payment_id", "source_type", "source_id"],
+  // migration 20261231_staff_loan_prepayments.sql — UNIQUE (loan_id, month, kind)
+  staff_loan_payments: ["loan_id", "month", "kind"],
 };
 
 export function restoreConflictKey(

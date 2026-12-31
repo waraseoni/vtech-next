@@ -204,7 +204,7 @@ export async function fetchLedgerData(
     pageAllRows(
       supabase
         .from("advance_payments")
-        .select("mechanic_id, date_paid, amount, reason")
+        .select("id, mechanic_id, date_paid, amount, reason")
         .gte("date_paid", from)
         .lte("date_paid", to)
     ),
@@ -358,6 +358,7 @@ export async function fetchLedgerData(
   const advancePayments = (advancesRaw || []).map((a) => {
     const mech = mechanicMap[a.mechanic_id];
     return {
+      id: a.id,
       date_paid: a.date_paid,
       mechanic_name: mech ? `${mech.firstname} ${mech.lastname}`.trim() : `Staff #${a.mechanic_id}`,
       amount: Number(a.amount) || 0,

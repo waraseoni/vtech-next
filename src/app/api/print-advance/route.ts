@@ -86,6 +86,7 @@ export async function GET(req: NextRequest) {
       const rowBg = i % 2 === 0 ? "#fff" : "#f8f9fa";
       return `<tr style="background:${rowBg}">
       <td style="padding:8px;border:1px solid #dee2e6;text-align:center;color:#666;font-size:12px">${i + 1}</td>
+      <td style="padding:8px;border:1px solid #dee2e6;text-align:center;font-family:monospace;font-weight:700;font-size:12px">#${a.id}</td>
       <td style="padding:8px;border:1px solid #dee2e6;font-size:12px">${fmtDate(a.date_paid)}</td>
       <td style="padding:8px;border:1px solid #dee2e6;font-weight:600;font-size:12px">${mechMap.get(a.mechanic_id) || "Unknown"}</td>
       <td style="padding:8px;border:1px solid #dee2e6;text-align:right;font-weight:700;color:#c0392b;font-size:12px">${inr(a.amount)}</td>
@@ -153,16 +154,17 @@ export async function GET(req: NextRequest) {
       <thead>
         <tr>
           <th style="width:5%">#</th>
-          <th style="width:15%">Date</th>
-          <th style="width:30%">Staff Name</th>
-          <th style="width:20%">Amount</th>
-          <th style="width:30%">Reason</th>
+          <th style="width:11%">Payment ID</th>
+          <th style="width:14%">Date</th>
+          <th style="width:27%">Staff Name</th>
+          <th style="width:18%">Amount</th>
+          <th style="width:25%">Reason</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
       <tfoot>
         <tr style="background:#f0f4ff;font-weight:700">
-          <td colspan="3" style="padding:10px 8px;border:1px solid #dee2e6;text-align:right;font-size:12px">Total (${advances.length} records):</td>
+          <td colspan="4" style="padding:10px 8px;border:1px solid #dee2e6;text-align:right;font-size:12px">Total (${advances.length} records):</td>
           <td style="padding:10px 8px;border:1px solid #dee2e6;text-align:right;font-size:13px;color:#c0392b">${inr(totalAdvance)}</td>
           <td style="border:1px solid #dee2e6"></td>
         </tr>

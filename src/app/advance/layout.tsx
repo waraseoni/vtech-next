@@ -8,7 +8,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-type MechanicRow = { id: number; firstname: string; middlename: string | null; lastname: string };
+type MechanicRow = {
+  id: number;
+  firstname: string;
+  middlename: string | null;
+  lastname: string;
+  daily_salary?: number;
+  contact?: string | null;
+};
 type AdvanceSeedRow = {
   id: number;
   mechanic_id: number;
@@ -31,7 +38,7 @@ async function fetchAdvanceSeed(supabase: SupabaseClient): Promise<AdvanceSeed> 
   const [{ data: mechData }, { data }] = await Promise.all([
     supabase
       .from("mechanic_list")
-      .select("id, firstname, middlename, lastname")
+      .select("id, firstname, middlename, lastname, daily_salary, contact")
       .eq("status", 1)
       .eq("delete_flag", 0),
     supabase

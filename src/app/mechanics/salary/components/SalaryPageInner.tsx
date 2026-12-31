@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { fetchAll } from "@/lib/fetch-all";
@@ -47,6 +47,7 @@ import { subMonths } from "date-fns/subMonths";
 import { logActivity } from "@/lib/activity";
 import { downloadBlob } from "@/lib/nativePrint";
 import type { SalaryRecord, MechanicRow } from "@/lib/server-salary";
+import { round2 } from "@/lib/staff-ledger";
 const inr = (n: number) =>
   "₹" + (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -147,6 +148,25 @@ export default function SalaryPageInner({
   const [payoutData, setPayoutData] = useState<SalaryRecord | null>(null);
   const [payoutAmount, setPayoutAmount] = useState("");
   const [payoutReason, setPayoutReason] = useState("");
+  const [payoutLoan, setPayoutLoan] = useState<{
+    loanId: number;
+    emiDue: number;
+    outstanding: number;
+    emi: number;
+  } | null>(null);
+  const [emiSaving, setEmiSaving] = useState(false);
+  const [deductEmi, setDeductEmi] = useState(true);
+  const [payoutMode, setPayoutMode] = useState<"net" | "monthly">("net");
+  const [monthlyInfo, setMonthlyInfo] = useState<{
+    earnedTotal: number;
+    advanceTaken: number;
+    emiDue: number;
+    emiRecorded: number;
+    payable: number;
+  } | null>(null);
+  const [monthlyLoading, setMonthlyLoading] = useState(false);
+  // Har payout modal open par badhta hai — purani async response ko ignore karta hai.
+  const payoutReqRef = useRef(0);
 
   // Salary History Modal State (Sprint: /salary parity — view/edit/delete)
   const [histModal, setHistModal] = useState(false);
@@ -402,31 +422,236 @@ export default function SalaryPageInner({
     }
   };
 
+  const monthGrossOf = (r: SalaryRecord) => round2(r.earnedSalary + r.commission - r.advance);
+
+  const openMonthlyPayout = async (row: SalaryRecord) => {
+    const reqId = ++payoutReqRef.current;
+    setPayoutData(row);
+    setPayoutMode("monthly");
+    setMonthlyInfo(null);
+    setPayoutLoan(null);
+    setDeductEmi(true);
+    setPayoutAmount("");
+    setPayoutReason(`Salary for ${format(new Date(month + "-01"), "MMMM yyyy")}`);
+    setShowPayoutModal(true);
+    setMonthlyLoading(true);
+    try {
+      const res = await fetch(`/api/staff/advance-summary?mechanic_id=${row.id}&month=${month}`);
+      const j = await res.json();
+      if (reqId !== payoutReqRef.current) return;
+      if (!res.ok) throw new Error(j.error || "Monthly summary fail");
+      const tm = j.thisMonth;
+      const earnedTotal = Number(tm?.earnedTotal) || 0;
+      const advanceTaken = Number(tm?.advanceTaken) || 0;
+      const info = {
+        earnedTotal,
+        advanceTaken,
+        emiDue: Number(tm?.emiDue) || 0,
+        emiRecorded: Number(tm?.emiRecorded) || 0,
+        payable: Number(tm?.payable) || 0,
+      };
+      setMonthlyInfo(info);
+      // payoutLoan hamesha monthlyInfo.emiDue se consistent — displayed EMI = record EMI.
+      const loan = (j.loans ?? []).find(
+        (l: { status: string; closed: boolean }) => l.status === "active" && !l.closed
+      );
+      if (loan && info.emiDue > 0) {
+        setPayoutLoan({
+          loanId: loan.id,
+          emiDue: info.emiDue,
+          outstanding: loan.outstanding,
+          emi: loan.emi,
+        });
+      } else {
+        setPayoutLoan(null);
+      }
+      const base = round2(earnedTotal - advanceTaken);
+      setPayoutAmount(Math.max(0, base - (loan ? info.emiDue : 0)).toFixed(0));
+    } catch (err) {
+      if (reqId !== payoutReqRef.current) return;
+      showToast(err instanceof Error ? err.message : "Monthly summary fail", "error");
+      setShowPayoutModal(false);
+    } finally {
+      if (reqId === payoutReqRef.current) setMonthlyLoading(false);
+    }
+  };
+
+  const loadPayoutLoan = async (mechanicId: number, netTotal: number) => {
+    const reqId = ++payoutReqRef.current;
+    setPayoutMode("net");
+    setMonthlyInfo(null);
+    setPayoutLoan(null);
+    setDeductEmi(true);
+    try {
+      const res = await fetch(
+        `/api/staff/advance-summary?mechanic_id=${mechanicId}&month=${month}`
+      );
+      if (!res.ok) return;
+      const j = await res.json();
+      if (reqId !== payoutReqRef.current) return;
+      const loan = (j.loans ?? []).find(
+        (l: { status: string; closed: boolean; emiDue: number }) =>
+          l.status === "active" && !l.closed && l.emiDue > 0
+      );
+      if (loan) {
+        setPayoutLoan({
+          loanId: loan.id,
+          emiDue: loan.emiDue,
+          outstanding: loan.outstanding,
+          emi: loan.emi,
+        });
+        // EMI salary se kaat kar pay karo: payout = net − EMI
+        if (netTotal > 0) {
+          setPayoutAmount(Math.max(0, netTotal - loan.emiDue).toFixed(0));
+        }
+      }
+    } catch {
+      /* loan info optional hai — payout block nahi karna */
+    }
+  };
+
+  // Monthly mode: base = is mahine earning − is mahine advance. Net mode: base = all-time net.
+  const payoutBase =
+    payoutMode === "monthly" && monthlyInfo
+      ? round2(monthlyInfo.earnedTotal - monthlyInfo.advanceTaken)
+      : (payoutData?.netTotal ?? 0);
+
+  const toggleDeductEmi = (checked: boolean) => {
+    setDeductEmi(checked);
+    if (!payoutData || !payoutLoan) return;
+    setPayoutAmount(Math.max(0, payoutBase - (checked ? payoutLoan.emiDue : 0)).toFixed(0));
+  };
+
+  // Live preview: payout amount ke hisaab se kitni EMI kategi.
+  const payoutAmtNum = round2(parseFloat(payoutAmount) || 0);
+  const emiDeductedNow =
+    payoutLoan && deductEmi && payoutData ? round2(Math.max(0, payoutBase - payoutAmtNum)) : 0;
+  const emiPreview =
+    payoutLoan && deductEmi ? round2(Math.min(payoutLoan.emiDue, emiDeductedNow)) : 0;
+  const fullPayoutAmount = round2(
+    Math.max(0, payoutBase - (deductEmi && payoutLoan ? payoutLoan.emiDue : 0))
+  );
+
+  const recordPayoutEmi = async () => {
+    if (!payoutLoan) return;
+    setEmiSaving(true);
+    try {
+      const res = await fetch(`/api/admin/staff-loans/${payoutLoan.loanId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "record_emi",
+          month,
+          amount: payoutLoan.emiDue,
+          method: "salary",
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "EMI record fail");
+      showToast("EMI record ho gayi");
+      // EMI record ho chuki — payout ab base − recorded EMI rehta hai, dobara record nahi hogi.
+      const recorded = round2(payoutLoan.emiDue);
+      setPayoutLoan(null);
+      setPayoutAmount(Math.max(0, payoutBase - recorded).toFixed(0));
+      setMonthlyInfo((prev) =>
+        prev
+          ? {
+              ...prev,
+              emiDue: Math.max(0, round2(prev.emiDue - recorded)),
+              emiRecorded: round2(prev.emiRecorded + recorded),
+            }
+          : prev
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "EMI record fail", "error");
+    } finally {
+      setEmiSaving(false);
+    }
+  };
+
   const handlePayout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payoutData || !payoutAmount) return;
+    if (!payoutData) return;
+    const amt = round2(parseFloat(payoutAmount) || 0);
+    // EMI sirf utni record ho jitni payout se actually kati hai (max EMI due).
+    const deducted = round2(Math.max(0, payoutBase - amt));
+    const emiToRecord = deductEmi && payoutLoan ? round2(Math.min(payoutLoan.emiDue, deducted)) : 0;
+    if (amt <= 0 && emiToRecord <= 0) return;
     setSaving(true);
     try {
-      const amt = parseFloat(payoutAmount);
-      const { error } = await supabase.from("advance_payments").insert([
-        {
-          mechanic_id: payoutData.id,
-          amount: amt,
-          reason:
-            payoutReason || `Salary Payout for ${format(new Date(month + "-01"), "MMMM yyyy")}`,
-          date_paid: format(new Date(), "yyyy-MM-dd"),
-        },
-      ]);
-      if (error) throw error;
+      // Monthly payout: server API ek hi request me payout + EMI karta hai
+      // (server-side recompute, duplicate guard, EMI fail par rollback).
+      if (payoutMode === "monthly") {
+        const res = await fetch("/api/admin/staff/monthly-payout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mechanic_id: payoutData.id,
+            month,
+            amount: amt,
+            deduct_emi: deductEmi,
+            note: payoutReason.trim() || null,
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || "Monthly payout fail");
+        setShowPayoutModal(false);
+        showToast(
+          `Payment of ${inr(Number(j.amount) || amt)} processed for ${payoutData.name}${
+            j.emi_recorded > 0 ? ` · EMI ${inr(j.emi_recorded)} record ho gayi` : ""
+          }${j.loan_closed ? " · loan closed" : ""}`
+        );
+        loadData();
+        return;
+      }
 
-      await logActivity(
-        "Staff Payout",
-        "Mechanics",
-        payoutData.id,
-        `Staff: ${payoutData.name} | Paid: ${inr(amt)}`
-      );
+      if (amt > 0) {
+        const { error } = await supabase.from("advance_payments").insert([
+          {
+            mechanic_id: payoutData.id,
+            amount: amt,
+            reason:
+              payoutReason || `Salary Payout for ${format(new Date(month + "-01"), "MMMM yyyy")}`,
+            date_paid: format(new Date(), "yyyy-MM-dd"),
+          },
+        ]);
+        if (error) throw error;
+
+        await logActivity(
+          "Staff Payout",
+          "Mechanics",
+          payoutData.id,
+          `Staff: ${payoutData.name} | Paid: ${inr(amt)}${emiToRecord > 0 ? ` | EMI deducted: ${inr(emiToRecord)}` : ""}`
+        );
+      }
+
+      let emiError: string | null = null;
+      if (emiToRecord > 0 && payoutLoan) {
+        const res = await fetch(`/api/admin/staff-loans/${payoutLoan.loanId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "record_emi",
+            month,
+            amount: emiToRecord,
+            method: "salary",
+            note: "Salary payout ke saath auto-deduct",
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) emiError = j.error || "EMI record fail";
+      }
+
       setShowPayoutModal(false);
-      showToast(`Payment of ${inr(amt)} processed for ${payoutData.name}`);
+      if (emiError) {
+        showToast(`Payout ho gaya par EMI record nahi hui: ${emiError}`, "error");
+      } else {
+        showToast(
+          `Payment of ${inr(amt)} processed for ${payoutData.name}${
+            emiToRecord > 0 ? ` · EMI ${inr(emiToRecord)} record ho gayi` : ""
+          }`
+        );
+      }
       loadData();
     } catch (err) {
       console.error(err);
@@ -1213,10 +1438,19 @@ export default function SalaryPageInner({
                                     `Salary for ${format(new Date(month + "-01"), "MMMM yyyy")}`
                                   );
                                   setShowPayoutModal(true);
+                                  void loadPayoutLoan(row.id, row.netTotal);
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-md text-[10px] font-bold uppercase tracking-wider transition-all shadow-sm"
                               >
                                 <CreditCard size={10} /> Pay
+                              </button>
+                            ) : monthGrossOf(row) > 0 ? (
+                              <button
+                                onClick={() => void openMonthlyPayout(row)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-md text-[10px] font-bold uppercase tracking-wider transition-all shadow-sm"
+                                title="Is mahine ka payable pay karo (EMI kat kar)"
+                              >
+                                <CreditCard size={10} /> Month Pay
                               </button>
                             ) : (
                               <span className="text-[9px] font-bold text-muted uppercase tracking-wider">
@@ -1452,7 +1686,7 @@ export default function SalaryPageInner({
                         <History size={12} />
                       </button>
 
-                      {row.netTotal > 0 && (
+                      {row.netTotal > 0 ? (
                         <button
                           onClick={() => {
                             setPayoutData(row);
@@ -1461,12 +1695,21 @@ export default function SalaryPageInner({
                               `Salary for ${format(new Date(month + "-01"), "MMMM yyyy")}`
                             );
                             setShowPayoutModal(true);
+                            void loadPayoutLoan(row.id, row.netTotal);
                           }}
                           className="flex-1 inline-flex items-center justify-center gap-1 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm"
                         >
                           <CreditCard size={12} /> Pay
                         </button>
-                      )}
+                      ) : monthGrossOf(row) > 0 ? (
+                        <button
+                          onClick={() => void openMonthlyPayout(row)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm"
+                          title="Is mahine ka payable pay karo (EMI kat kar)"
+                        >
+                          <CreditCard size={12} /> Month Pay
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -2043,13 +2286,55 @@ export default function SalaryPageInner({
                   </div>
                   <div className="text-right">
                     <span className="text-[9px] font-bold uppercase text-muted block">
-                      Net Balance
+                      {payoutMode === "monthly" ? "Is Mahine Payable" : "Net Balance"}
                     </span>
                     <span className="text-sm font-black text-emerald-400">
-                      {inr(payoutData.netTotal)}
+                      {payoutMode === "monthly"
+                        ? monthlyInfo
+                          ? inr(monthlyInfo.payable)
+                          : "…"
+                        : inr(payoutData.netTotal)}
                     </span>
                   </div>
                 </div>
+
+                {payoutMode === "monthly" && (
+                  <div className="pt-1.5 border-t border-app text-[10px] space-y-1">
+                    {monthlyLoading || !monthlyInfo ? (
+                      <p className="text-muted flex items-center gap-1.5">
+                        <Loader2 size={11} className="animate-spin" /> Is mahine ka hisaab aa raha
+                        hai…
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex justify-between">
+                          <span className="text-muted">Is mahine ki earning</span>
+                          <span className="font-bold text-emerald-400">
+                            {inr(monthlyInfo.earnedTotal)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted">Is mahine advance liya</span>
+                          <span className="font-bold text-rose-400">
+                            {inr(monthlyInfo.advanceTaken)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted">EMI due</span>
+                          <span className="font-bold text-indigo-300">
+                            {inr(monthlyInfo.emiDue)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between border-t border-app pt-1">
+                          <span className="font-bold text-app-2">Payable (EMI ke baad)</span>
+                          <span className="font-black text-emerald-400">
+                            {inr(monthlyInfo.payable)}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {/* Mini breakdown */}
                 <div className="pt-1.5 border-t border-app grid grid-cols-3 gap-1 text-[10px] text-center text-muted">
@@ -2071,6 +2356,68 @@ export default function SalaryPageInner({
                   </div>
                 </div>
               </div>
+
+              {payoutLoan && (
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-2.5 text-[10px] text-indigo-200 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">Loan EMI due (is mahine)</span>
+                    <span className="font-black text-indigo-100">{inr(payoutLoan.emiDue)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Loan outstanding (plan)</span>
+                    <span className="font-bold text-indigo-100">{inr(payoutLoan.outstanding)}</span>
+                  </div>
+                  {deductEmi && (
+                    <div className="rounded-lg bg-indigo-950/40 border border-indigo-500/20 px-2 py-1.5 space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <span>Payout se EMI kategi</span>
+                        <span className="font-black text-emerald-300">{inr(emiDeductedNow)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span>EMI record hogi</span>
+                        <span className="font-black text-indigo-100">{inr(emiPreview)}</span>
+                      </div>
+                      {emiPreview < payoutLoan.emiDue && (
+                        <p className="text-[9px] text-amber-300/90">
+                          {inr(round2(payoutLoan.emiDue - emiPreview))} is mahine due reh jayegi.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <label className="flex items-start gap-2 pt-1 border-t border-indigo-500/20 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={deductEmi}
+                      onChange={(e) => toggleDeductEmi(e.target.checked)}
+                      className="mt-0.5 accent-indigo-400"
+                    />
+                    <span>
+                      <span className="font-bold text-indigo-100">
+                        EMI salary se kaat kar pay karo
+                      </span>
+                      <span className="block text-[9px] text-indigo-300/80">
+                        Payout = net − EMI. Confirm karne par EMI bhi apne aap record ho jayegi.
+                      </span>
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={recordPayoutEmi}
+                    disabled={emiSaving}
+                    className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg text-[10px] font-black text-white uppercase tracking-wider flex items-center justify-center gap-1.5"
+                  >
+                    {emiSaving ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <CheckCircle2 size={11} />
+                    )}
+                    Sirf EMI record karo
+                  </button>
+                  <p className="text-[9px] text-indigo-300/80">
+                    EMI ek recovery record hai — salary formula me alag deduction nahi hota.
+                  </p>
+                </div>
+              )}
 
               {/* Amount Input & Quick Chips */}
               <div className="space-y-1.5">
@@ -2097,10 +2444,10 @@ export default function SalaryPageInner({
                 <div className="flex items-center gap-1.5 pt-1 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => setPayoutAmount(Math.max(0, payoutData.netTotal).toFixed(0))}
+                    onClick={() => setPayoutAmount(fullPayoutAmount.toFixed(0))}
                     className="px-2.5 py-0.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-md text-[11px] font-black text-emerald-300 transition-all"
                   >
-                    Full: {inrShort(payoutData.netTotal)}
+                    Full: {inrShort(fullPayoutAmount)}
                   </button>
                   {payoutData.netTotal > 1000 && (
                     <button
@@ -2146,7 +2493,7 @@ export default function SalaryPageInner({
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={saving || !payoutAmount || parseFloat(payoutAmount) <= 0}
+                disabled={saving || (payoutAmtNum <= 0 && emiPreview <= 0)}
                 className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white rounded-xl font-black text-xs uppercase tracking-widest transition-all shadow-md shadow-emerald-600/25 flex items-center justify-center gap-1.5 active:scale-95"
               >
                 {saving ? (

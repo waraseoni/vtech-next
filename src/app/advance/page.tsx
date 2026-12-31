@@ -5,9 +5,30 @@ import { supabase } from "@/lib/supabase";
 import { useServerSeed } from "@/app/components/ServerSeed";
 import { CanWrite } from "@/lib/viewOnly";
 import SearchableSelect from "@/components/SearchableSelect";
-import { Loader2, Printer, Plus, Edit2, Trash2, DollarSign, X } from "lucide-react";
+import {
+  Loader2,
+  Printer,
+  Plus,
+  Edit2,
+  Trash2,
+  DollarSign,
+  X,
+  ClipboardList,
+  Landmark,
+  MessageCircle,
+} from "lucide-react";
+import { openWhatsApp } from "@/lib/whatsapp";
+import { staffAdvanceMessage } from "@/lib/staff-whatsapp";
+import RequestsPanel, { type ApprovedInfo } from "./RequestsPanel";
+import LoansPanel from "./LoansPanel";
 
 import { todayIST, startOfMonthIST } from "@/lib/dateUtils";
+import MonthNav, {
+  currentMonthKey,
+  isValidMonthKey,
+  monthEndDate,
+  monthStartDate,
+} from "@/components/MonthNav";
 
 const inr = (n: number) =>
   "₹" + (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -19,9 +40,17 @@ type AdvanceRow = {
   amount: number;
   date_paid: string;
   reason: string | null;
+  contact?: string | null;
 };
 
-type Mechanic = { id: number; firstname: string; middlename: string | null; lastname: string };
+type Mechanic = {
+  id: number;
+  firstname: string;
+  middlename: string | null;
+  lastname: string;
+  daily_salary?: number;
+  contact?: string | null;
+};
 
 type AdvanceSeed = {
   from: string;
@@ -34,8 +63,18 @@ function AdvanceLedgerContent() {
   const searchParams = useSearchParams();
   const seed = useServerSeed<AdvanceSeed>("advance");
 
-  const [from, setFrom] = useState(searchParams.get("from") || startOfMonthIST());
-  const [to, setTo] = useState(searchParams.get("to") || todayIST());
+  const urlMonthParam = searchParams.get("month");
+  const initialMonth = isValidMonthKey(urlMonthParam) ? urlMonthParam : currentMonthKey();
+  const [selectedMonth, setSelectedMonth] = useState(initialMonth);
+  const [customRange, setCustomRange] = useState(false);
+  const [from, setFrom] = useState(
+    searchParams.get("from") ||
+      (isValidMonthKey(urlMonthParam) ? monthStartDate(urlMonthParam) : startOfMonthIST())
+  );
+  const [to, setTo] = useState(
+    searchParams.get("to") ||
+      (isValidMonthKey(urlMonthParam) ? monthEndDate(urlMonthParam) : todayIST())
+  );
   const [mechanicId, setMechanicId] = useState(searchParams.get("mechanic_id") || "all");
   // Seed sirf default view (current month + all staff) ke liye hai.
   const seedReady = !!seed && from === seed.from && to === seed.to && mechanicId === "all";
@@ -52,46 +91,112 @@ function AdvanceLedgerContent() {
   });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [tab, setTab] = useState<"entries" | "requests" | "loans">("entries");
+  const [highlightId, setHighlightId] = useState<number | null>(null);
+  const [recentEntry, setRecentEntry] = useState<{
+    id?: number;
+    amount?: number;
+    date: string;
+  } | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(
+    async (opts?: { from?: string; to?: string; mechanicId?: string }) => {
+      const effFrom = opts?.from ?? from;
+      const effTo = opts?.to ?? to;
+      const effMech = opts?.mechanicId ?? mechanicId;
+      setLoading(true);
+      try {
+        // PERF (lightning B3): mechanics + advances independent the — pehle
+        // serial 2 RTT, ab ek saath. Rows mapping neeche mechData se hota hai.
+        let q = supabase
+          .from("advance_payments")
+          .select("id, mechanic_id, amount, date_paid, reason")
+          .gte("date_paid", effFrom)
+          .lte("date_paid", effTo)
+          .order("date_paid", { ascending: false });
+        if (effMech !== "all") q = q.eq("mechanic_id", parseInt(effMech));
+        const [{ data: mechData }, { data }] = await Promise.all([
+          supabase
+            .from("mechanic_list")
+            .select("id, firstname, middlename, lastname, daily_salary, contact")
+            .eq("status", 1)
+            .eq("delete_flag", 0),
+          q,
+        ]);
+        setMechanics(mechData || []);
+
+        setRows(
+          (data || []).map((r) => {
+            const mech = (mechData || []).find((m) => m.id === r.mechanic_id);
+            return {
+              ...r,
+              name: mech
+                ? [mech.firstname, mech.middlename, mech.lastname].filter(Boolean).join(" ")
+                : "Unknown",
+              contact: mech?.contact ?? null,
+            };
+          })
+        );
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [from, to, mechanicId]
+  );
+
+  // Month navigation: from/to us month ki 1 tarikh se last date.
+  const applyMonth = (m: string) => {
+    setSelectedMonth(m);
+    setCustomRange(false);
+    const nf = monthStartDate(m);
+    const nt = monthEndDate(m);
+    setFrom(nf);
+    setTo(nt);
     try {
-      // PERF (lightning B3): mechanics + advances independent the — pehle
-      // serial 2 RTT, ab ek saath. Rows mapping neeche mechData se hota hai.
-      let q = supabase
-        .from("advance_payments")
-        .select("id, mechanic_id, amount, date_paid, reason")
-        .gte("date_paid", from)
-        .lte("date_paid", to)
-        .order("date_paid", { ascending: false });
-      if (mechanicId !== "all") q = q.eq("mechanic_id", parseInt(mechanicId));
-      const [{ data: mechData }, { data }] = await Promise.all([
-        supabase
-          .from("mechanic_list")
-          .select("id, firstname, middlename, lastname")
-          .eq("status", 1)
-          .eq("delete_flag", 0),
-        q,
-      ]);
-      setMechanics(mechData || []);
-
-      setRows(
-        (data || []).map((r) => {
-          const mech = (mechData || []).find((m) => m.id === r.mechanic_id);
-          return {
-            ...r,
-            name: mech
-              ? [mech.firstname, mech.middlename, mech.lastname].filter(Boolean).join(" ")
-              : "Unknown",
-          };
-        })
-      );
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
+      const p = new URLSearchParams(window.location.search);
+      p.set("month", m);
+      p.delete("from");
+      p.delete("to");
+      window.history.replaceState(null, "", `${window.location.pathname}?${p.toString()}`);
+    } catch {
+      /* URL sync optional hai */
     }
-  }, [from, to, mechanicId]);
+    fetchData({ from: nf, to: nt });
+  };
+
+  // Approve & Pay ke baad nayi entry turant dikhe: date range widen karo,
+  // staff filter hatao, Entries tab kholo aur row highlight karo.
+  const handleRequestChanged = (info?: ApprovedInfo) => {
+    if (!info?.paymentDate) {
+      fetchData();
+      return;
+    }
+    const nf = info.paymentDate < from ? info.paymentDate : from;
+    const nt = info.paymentDate > to ? info.paymentDate : to;
+    setSelectedMonth(info.paymentDate.slice(0, 7));
+    setCustomRange(
+      nf !== monthStartDate(info.paymentDate.slice(0, 7)) ||
+        nt !== monthEndDate(info.paymentDate.slice(0, 7))
+    );
+    setFrom(nf);
+    setTo(nt);
+    setMechanicId("all");
+    setTab("entries");
+    setHighlightId(info.paymentId ?? null);
+    setRecentEntry({ id: info.paymentId, amount: info.amount, date: info.paymentDate });
+    fetchData({ from: nf, to: nt, mechanicId: "all" });
+  };
+
+  useEffect(() => {
+    if (highlightId == null && !recentEntry) return;
+    const t = setTimeout(() => {
+      setHighlightId(null);
+      setRecentEntry(null);
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [highlightId, recentEntry]);
 
   const seededRef = useRef(seedReady);
   useEffect(() => {
@@ -174,147 +279,245 @@ function AdvanceLedgerContent() {
         </button>
       </div>
 
-      {/* Filter - hidden on print */}
-      <div className="bg-panel border border-app rounded-2xl p-4 print:hidden">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
-              From
-            </label>
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 outline-none focus:border-blue-500/50"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
-              To
-            </label>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 outline-none focus:border-blue-500/50"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
-              Staff
-            </label>
-            <SearchableSelect
-              value={mechanicId === "all" ? null : mechanicId}
-              options={mechanics.map((m) => ({
-                id: m.id,
-                label: [m.firstname, m.middlename, m.lastname].filter(Boolean).join(" "),
-              }))}
-              onSelect={(v) => setMechanicId(v || "all")}
-              placeholder="All Staff"
-              clearLabel="All Staff"
-            />
-          </div>
+      <div className="flex items-center gap-1.5 print:hidden">
+        {[
+          { key: "entries" as const, label: "Entries", icon: DollarSign },
+          { key: "requests" as const, label: "Requests", icon: ClipboardList },
+          { key: "loans" as const, label: "Loans / EMI", icon: Landmark },
+        ].map((t) => (
           <button
-            onClick={() => {
-              setFormData({ mechanic_id: "", amount: "", date_paid: todayIST(), reason: "" });
-              setEditRow(null);
-              setShowModal(true);
-            }}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-bold text-white transition-all"
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+              tab === t.key
+                ? "bg-blue-600 border-blue-600 text-white"
+                : "bg-panel border-app text-muted hover:text-white"
+            }`}
           >
-            <Plus size={13} /> Add Entry
+            <t.icon size={13} /> {t.label}
           </button>
-        </div>
+        ))}
       </div>
 
-      {/* Table */}
-      <div className="bg-panel border border-app rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-panel-2">
-                {["#", "Date", "Staff Name", "Amount", "Reason / Note", "Action"].map((h) => (
-                  <th
-                    key={h}
-                    className="px-3 py-2.5 text-[10px] font-black uppercase text-muted-2 tracking-widest text-left"
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="text-center py-12">
-                    <Loader2 size={20} className="animate-spin text-blue-400 mx-auto" />
-                  </td>
-                </tr>
-              ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="text-center py-12 text-muted-2 text-xs font-bold">
-                    No advance entries found
-                  </td>
-                </tr>
-              ) : (
-                rows.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    className="border-t border-app/50 hover:bg-white/[0.02] transition-colors"
-                  >
-                    <td className="px-3 py-2.5 text-xs text-muted text-center">{i + 1}</td>
-                    <td className="px-3 py-2.5 text-xs text-muted">
-                      {new Date(r.date_paid).toLocaleDateString("en-IN", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </td>
-                    <td className="px-3 py-2.5 text-xs font-bold text-app-2">{r.name}</td>
-                    <td className="px-3 py-2.5 text-xs text-right font-bold text-red-400">
-                      {inr(r.amount)}
-                    </td>
-                    <td className="px-3 py-2.5 text-xs text-muted">{r.reason || "—"}</td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => openEdit(r)}
-                          className="w-7 h-7 flex items-center justify-center bg-blue-500/20 border border-blue-500/30 text-blue-400 rounded-lg hover:bg-blue-500/30 transition-all"
-                        >
-                          <Edit2 size={11} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(r.id)}
-                          disabled={deleting === r.id}
-                          className="w-7 h-7 flex items-center justify-center bg-red-500/20 border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/30 transition-all disabled:opacity-50"
-                        >
-                          {deleting === r.id ? (
-                            <Loader2 size={11} className="animate-spin" />
-                          ) : (
-                            <Trash2 size={11} />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+      {tab === "requests" && (
+        <RequestsPanel mechanics={mechanics} onChanged={handleRequestChanged} />
+      )}
+      {tab === "loans" && <LoansPanel mechanics={mechanics} month={selectedMonth} />}
+
+      {tab === "entries" && (
+        <>
+          {/* Filter - hidden on print */}
+          <div className="bg-panel border border-app rounded-2xl p-4 print:hidden">
+            <div className="flex flex-wrap items-end gap-3">
+              {tab === "entries" && (
+                <div className="pb-0.5">
+                  <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
+                    Month
+                  </label>
+                  <MonthNav month={customRange ? null : selectedMonth} onChange={applyMonth} />
+                </div>
               )}
-            </tbody>
-            <tfoot>
-              <tr className="border-t-2 border-red-500/30 bg-red-500/5">
-                <td colSpan={3} className="px-3 py-3 text-xs font-black text-muted text-right">
-                  Total Advance Paid:
-                </td>
-                <td className="px-3 py-3 text-sm text-right font-black text-red-400">
-                  {inr(totalAdvance)}
-                </td>
-                <td />
-                <td />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
+              <div>
+                <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
+                  From
+                </label>
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(e) => {
+                    setCustomRange(true);
+                    setFrom(e.target.value);
+                  }}
+                  className="px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 outline-none focus:border-blue-500/50"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
+                  To
+                </label>
+                <input
+                  type="date"
+                  value={to}
+                  onChange={(e) => {
+                    setCustomRange(true);
+                    setTo(e.target.value);
+                  }}
+                  className="px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-app-2 outline-none focus:border-blue-500/50"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black uppercase text-muted-2 tracking-widest block mb-1">
+                  Staff
+                </label>
+                <SearchableSelect
+                  value={mechanicId === "all" ? null : mechanicId}
+                  options={mechanics.map((m) => ({
+                    id: m.id,
+                    label: [m.firstname, m.middlename, m.lastname].filter(Boolean).join(" "),
+                  }))}
+                  onSelect={(v) => setMechanicId(v || "all")}
+                  placeholder="All Staff"
+                  clearLabel="All Staff"
+                />
+              </div>
+              <button
+                onClick={() => {
+                  setFormData({ mechanic_id: "", amount: "", date_paid: todayIST(), reason: "" });
+                  setEditRow(null);
+                  setShowModal(true);
+                }}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-bold text-white transition-all"
+              >
+                <Plus size={13} /> Add Entry
+              </button>
+            </div>
+          </div>
+
+          {/* Table */}
+          {recentEntry && tab === "entries" && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-300 print:hidden">
+              <span>
+                Nayi advance entry darj ho gayi{recentEntry.id ? ` (#${recentEntry.id})` : ""}
+                {recentEntry.amount != null ? ` · ${inr(recentEntry.amount)}` : ""} · date{" "}
+                {recentEntry.date} — neeche highlight hai, Expenses me bhi dikhegi.
+              </span>
+              <button
+                onClick={() => {
+                  setHighlightId(null);
+                  setRecentEntry(null);
+                }}
+                className="text-emerald-300/80 hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+          <div className="bg-panel border border-app rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="bg-panel-2">
+                    {[
+                      "Sr",
+                      "Payment ID",
+                      "Date",
+                      "Staff Name",
+                      "Amount",
+                      "Reason / Note",
+                      "Action",
+                    ].map((h) => (
+                      <th
+                        key={h}
+                        className="px-3 py-2.5 text-[10px] font-black uppercase text-muted-2 tracking-widest text-left"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={7} className="text-center py-12">
+                        <Loader2 size={20} className="animate-spin text-blue-400 mx-auto" />
+                      </td>
+                    </tr>
+                  ) : rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="text-center py-12 text-muted-2 text-xs font-bold">
+                        No advance entries found
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((r, i) => (
+                      <tr
+                        key={r.id}
+                        className={`border-t border-app/50 transition-colors ${
+                          r.id === highlightId
+                            ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/40"
+                            : "hover:bg-white/[0.02]"
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 text-xs text-muted text-center">{i + 1}</td>
+                        <td className="px-3 py-2.5 text-xs">
+                          <span className="font-mono font-bold text-blue-300 bg-blue-500/10 border border-blue-500/25 rounded-md px-1.5 py-0.5 text-[11px]">
+                            #{r.id}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-muted">
+                          {new Date(r.date_paid).toLocaleDateString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs font-bold text-app-2">{r.name}</td>
+                        <td className="px-3 py-2.5 text-xs text-right font-bold text-red-400">
+                          {inr(r.amount)}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-muted">{r.reason || "—"}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-1">
+                            {r.contact && (
+                              <button
+                                onClick={() =>
+                                  openWhatsApp(
+                                    r.contact as string,
+                                    staffAdvanceMessage({
+                                      name: r.name,
+                                      amount: r.amount,
+                                      datePaid: r.date_paid,
+                                      paymentId: r.id,
+                                      reason: r.reason,
+                                    })
+                                  )
+                                }
+                                className="w-7 h-7 flex items-center justify-center bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg hover:bg-emerald-500/30 transition-all"
+                                title="WhatsApp par bhejo"
+                              >
+                                <MessageCircle size={11} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => openEdit(r)}
+                              className="w-7 h-7 flex items-center justify-center bg-blue-500/20 border border-blue-500/30 text-blue-400 rounded-lg hover:bg-blue-500/30 transition-all"
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(r.id)}
+                              disabled={deleting === r.id}
+                              className="w-7 h-7 flex items-center justify-center bg-red-500/20 border border-red-500/30 text-red-400 rounded-lg hover:bg-red-500/30 transition-all disabled:opacity-50"
+                            >
+                              {deleting === r.id ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={11} />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-red-500/30 bg-red-500/5">
+                    <td colSpan={4} className="px-3 py-3 text-xs font-black text-muted text-right">
+                      Total Advance Paid:
+                    </td>
+                    <td className="px-3 py-3 text-sm text-right font-black text-red-400">
+                      {inr(totalAdvance)}
+                    </td>
+                    <td />
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Add/Edit Modal */}
       {showModal && (

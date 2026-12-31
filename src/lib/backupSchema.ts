@@ -103,6 +103,10 @@ export const GENERATED_COLUMNS: Record<string, string[]> = {
   staff_geofence_permit: ["id"],
   // Step C: payment_allocations.id bigint generated always as identity
   payment_allocations: ["id"],
+  // migration 20261231_staff_advance_loans.sql — teeno tables ka identity PK
+  staff_advance_requests: ["id"],
+  staff_loans: ["id"],
+  staff_loan_payments: ["id"],
 };
 
 export function parseOpenApiToSchema(

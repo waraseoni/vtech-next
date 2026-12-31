@@ -132,7 +132,7 @@ export async function fetchDailyIncomeSeed(
   const { data: advRows } = await pageAllRows(
     supabase
       .from("advance_payments")
-      .select("mechanic_id, amount, reason, date_paid")
+      .select("id, mechanic_id, amount, reason, date_paid")
       .gte("date_paid", from)
       .lte("date_paid", to)
   );

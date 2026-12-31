@@ -176,7 +176,7 @@ function DailyIncomeContent({ initial }: Props) {
       const { data: advRows } = await pageAll(
         supabase
           .from("advance_payments")
-          .select("mechanic_id, amount, reason, date_paid")
+          .select("id, mechanic_id, amount, reason, date_paid")
           .gte("date_paid", from)
           .lte("date_paid", to)
       );
@@ -790,6 +790,7 @@ function DailyIncomeContent({ initial }: Props) {
                           )}
                           {modal === "advances" && (
                             <tr>
+                              <th className="px-4 py-3">Payment ID</th>
                               <th className="px-4 py-3">Date</th>
                               <th className="px-4 py-3">Staff</th>
                               <th className="px-4 py-3">Reason</th>
@@ -899,6 +900,9 @@ function DailyIncomeContent({ initial }: Props) {
                             if (modal === "advances")
                               return (
                                 <tr key={i} className="hover:bg-white/[0.02]">
+                                  <td className="px-4 py-3 font-mono text-blue-300 font-bold">
+                                    {row.id != null ? `#${row.id}` : "—"}
+                                  </td>
                                   <td className="px-4 py-3 text-white">{d(row.date_paid)}</td>
                                   <td className="px-4 py-3 text-indigo-300 font-bold">
                                     {row.staff_name}
