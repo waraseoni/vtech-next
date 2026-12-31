@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.100.0](https://github.com/waraseoni/vtech-next/compare/v1.99.0...v1.100.0) (2026-12-31)
+
+### Features
+
+* **sidebar:** classic/grouped menu layouts with footer toggle ([30f1cc5](https://github.com/waraseoni/vtech-next/commit/30f1cc57dd366e55c3f81e66308399a7525c3f0c))
+
 ## [1.99.0](https://github.com/waraseoni/vtech-next/compare/v1.98.0...v1.99.0) (2026-12-31)
 
 ### Features
