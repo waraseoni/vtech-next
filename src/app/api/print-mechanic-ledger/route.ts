@@ -80,28 +80,31 @@ export async function GET(request: NextRequest) {
   const prevLimitStr = prevLimit.toISOString().split("T")[0];
 
   const attrKey = mode === "created" ? "date_created" : "date_completed";
-  const periodJobs =
+  const jobSelect = "id, job_id, item, mechanic_commission_amount, status, date_created, date_completed";
+  const jobsCreated =
     mode === "created"
       ? pageAll(
           supabase
             .from("transaction_list")
-            .select("id, job_id, item, mechanic_commission_amount, status, date_created")
+            .select(jobSelect)
             .eq("mechanic_id", id)
             .gte("date_created", from + " 00:00:00")
             .lte("date_created", to + " 23:59:59")
         )
-      : pageAll(
-          supabase
-            .from("transaction_list")
-            .select("id, job_id, item, mechanic_commission_amount, status, date_completed")
-            .eq("mechanic_id", id)
-            .eq("status", 5)
-            .gte("date_completed", from + " 00:00:00")
-            .lte("date_completed", to + " 23:59:59")
-        );
+      : Promise.resolve({ data: [] });
+  const jobsDelivered = pageAll(
+    supabase
+      .from("transaction_list")
+      .select(jobSelect)
+      .eq("mechanic_id", id)
+      .eq("status", 5)
+      .gte("date_completed", from + " 00:00:00")
+      .lte("date_completed", to + " 23:59:59")
+  );
 
   // 2. Fetch Data for Opening Balance & Period
-  const [prevAtt, prevComm, prevAdv, allAtt, allComm, allAdv] = await Promise.all([
+  const [prevAtt, prevComm, prevAdv, allAtt, jobsCreatedData, jobsDeliveredData, allAdv] =
+    await Promise.all([
     pageAll(
       supabase
         .from("attendance_list")
@@ -133,7 +136,8 @@ export async function GET(request: NextRequest) {
         .gte("curr_date", from)
         .lte("curr_date", to)
     ),
-    periodJobs,
+    jobsCreated,
+    jobsDelivered,
     pageAll(
       supabase
         .from("advance_payments")
@@ -143,6 +147,15 @@ export async function GET(request: NextRequest) {
         .lte("date_paid", to)
     ),
   ]);
+
+  // created mode: created-in-period jobs (display + generated) UNION delivered-in-period
+  // jobs (payable credit) — matches mechanics/ledger/[id] page. Cross-period jobs
+  // (created before `from`, delivered in period) must count toward payable here,
+  // otherwise their commission is never credited (not in opening, not in period).
+  const mergedJobs = new Map<number, DbRow>();
+  for (const j of jobsCreatedData.data || []) mergedJobs.set(Number(j.id), j);
+  for (const j of jobsDeliveredData.data || []) mergedJobs.set(Number(j.id), j);
+  const allComm = { data: Array.from(mergedJobs.values()) };
 
   // 3. Calculate Opening Balance
   let opening = 0;
@@ -189,16 +202,27 @@ export async function GET(request: NextRequest) {
     }
 
     // Jobs: completed mode counts commission on delivery date (status=5 only);
-    // created mode attributes jobs by creation date and counts only delivered toward balance
-    const dayJobs = (allComm.data || []).filter((j) =>
-      ((j as Record<string, string | null>)[attrKey] || "").startsWith(dStr)
-    );
+    // created mode shows jobs created OR delivered on this day, credits payable on
+    // delivery date, and generated on creation date (same as the ledger page).
+    const dayJobs = (allComm.data || []).filter((j) => {
+      if (mode === "completed") {
+        return ((j as Record<string, string | null>)[attrKey] || "").startsWith(dStr);
+      }
+      const createdToday = (j.date_created || "").startsWith(dStr);
+      const deliveredToday = j.status === 5 && (j.date_completed || "").startsWith(dStr);
+      return createdToday || deliveredToday;
+    });
     let commPay = 0;
     let commGen = 0;
     dayJobs.forEach((j) => {
       const val = parseFloat(j.mechanic_commission_amount) || 0;
-      commGen += val;
-      if (mode === "completed" || j.status === 5) commPay += val;
+      if (mode === "completed") {
+        commGen += val;
+        commPay += val;
+        return;
+      }
+      if ((j.date_created || "").startsWith(dStr)) commGen += val;
+      if (j.status === 5 && (j.date_completed || "").startsWith(dStr)) commPay += val;
     });
 
     // Advance

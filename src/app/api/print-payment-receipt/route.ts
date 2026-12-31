@@ -218,8 +218,8 @@ export async function GET(request: NextRequest) {
     ...(referenceLabel ? [`• *Reference:* ${referenceLabel}`] : []),
     ...(pay.remarks ? [`• *Remarks:* ${pay.remarks}`] : []),
     remainingDue > 0
-      ? `• *Remaining Due:* ${inr(remainingDue)}`
-      : `• *Account Status:* Settled (No Due) ✅`,
+      ? `• *Service/Parts Due (loans excluded):* ${inr(remainingDue)}`
+      : `• *Account Status:* Service/Parts Settled (No Due) ✅`,
     ``,
     `धन्यवाद! किसी भी सहायता के लिए संपर्क करें।`,
     `— ${SHOP.name}`,
@@ -308,7 +308,7 @@ export async function GET(request: NextRequest) {
   </table>
 
   <div class="due">
-    <span>Remaining Due (services ke against, is payment ke baad):</span>
+    <span>Service/Parts Due (loans excluded):</span>
     <span class="val">${inr(remainingDue)}</span>
   </div>
 

@@ -14,6 +14,7 @@ import {
   type RevenuePoint,
   type Stat,
   type StatusPoint,
+  type TodaySummary,
 } from "@/lib/dashboard-shared";
 
 /**
@@ -52,6 +53,12 @@ const STATS_EMPTY: Stat = {
   totalMechanics: 0,
   lowStock: 0,
   todayRevenue: 0,
+};
+
+const TODAY_EMPTY: TodaySummary = {
+  deliveries: { count: 0, amount: 0 },
+  payments: { count: 0, total: 0, byMode: {} },
+  pendingCollection: 0,
 };
 
 const WAITING_EMPTY: WaitingSummary = {
@@ -606,6 +613,67 @@ async function fetchWaiting(supabase: Sb): Promise<WaitingSummary> {
   return fetchWaitingSummary(supabase);
 }
 
+// ── today summary (deliveries + payments + pending collection) ───────────────
+type TodayDelRow = { amount: number | null };
+type TodayPayRow = {
+  amount: number | null;
+  discount: number | null;
+  payment_mode: string | null;
+};
+
+async function fetchTodaySummary(supabase: Sb): Promise<TodaySummary> {
+  const today = todayIST();
+  const startToday = `${today}T00:00:00+05:30`;
+  const endToday = `${today}T23:59:59+05:30`;
+
+  const [delR, payR, dueR] = await Promise.all([
+    pageAll(
+      supabase
+        .from("transaction_list")
+        .select("amount")
+        .eq("status", 5)
+        .eq("del_status", 0)
+        .gte("date_completed", startToday)
+        .lte("date_completed", endToday)
+    ),
+    pageAll(
+      supabase
+        .from("client_payments")
+        .select("amount, discount, payment_mode")
+        .gte("payment_date", startToday)
+        .lte("payment_date", endToday)
+    ),
+    Promise.resolve(supabase.rpc("get_due_stats")).catch(() => ({
+      data: null,
+      error: null,
+    })),
+  ]);
+
+  const deliveries = ((delR.data ?? []) as TodayDelRow[]).reduce<{ count: number; amount: number }>(
+    (acc, r) => ({ count: acc.count + 1, amount: acc.amount + toNum(r.amount) }),
+    { count: 0, amount: 0 }
+  );
+
+  const byMode: Record<string, number> = {};
+  const payments = ((payR.data ?? []) as TodayPayRow[]).reduce<{ count: number; total: number }>(
+    (acc, p) => {
+      const amt = toNum(p.amount);
+      const mode = p.payment_mode || "Other";
+      byMode[mode] = (byMode[mode] || 0) + amt;
+      return {
+        count: acc.count + 1,
+        total: acc.total + amt + toNum(p.discount),
+      };
+    },
+    { count: 0, total: 0 }
+  );
+
+  const dueData = dueR.data as Record<string, number> | null;
+  const pendingCollection = dueR.error || !dueData ? 0 : toNum(dueData.amount);
+
+  return { deliveries, payments: { ...payments, byMode }, pendingCollection };
+}
+
 // ── orchestrator ─────────────────────────────────────────────────────────────
 /**
  * Dashboard ke saare data batches (profile ke bina). Page isse auth ke SAATH
@@ -617,7 +685,7 @@ export async function fetchDashboardBatches(): Promise<Omit<DashboardInitialData
 
   // Paanch batches sab independent hain → ek saath (pehle client par
   // yahi sab waterfall tha; ab total = max(batch) naaki sum).
-  const [statsBatch, revenueData, widgets, waitingSummary] = await Promise.all([
+  const [statsBatch, revenueData, widgets, waitingSummary, todaySummary] = await Promise.all([
     fetchStatsBatch(supabase).catch((e: unknown) => {
       logger.warn("Dashboard stats batch failed:", e);
       return { stats: STATS_EMPTY, statusData: [] as StatusPoint[] };
@@ -639,6 +707,10 @@ export async function fetchDashboardBatches(): Promise<Omit<DashboardInitialData
       logger.warn("Dashboard waiting summary failed:", e);
       return WAITING_EMPTY;
     }),
+    fetchTodaySummary(supabase).catch((e: unknown) => {
+      logger.warn("Dashboard today summary failed:", e);
+      return TODAY_EMPTY;
+    }),
   ]);
 
   return {
@@ -649,6 +721,7 @@ export async function fetchDashboardBatches(): Promise<Omit<DashboardInitialData
     recentPayments: widgets.recentPayments,
     lowStockItems: widgets.lowStockItems,
     waitingSummary,
+    todaySummary,
   };
 }
 

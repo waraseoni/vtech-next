@@ -3,6 +3,7 @@ import {
   buildBillAllocationOptions,
   deriveBillPaymentState,
   derivePaymentAllocationState,
+  isSettledBill,
   normalizeMoney,
   sumAllocations,
   validatePaymentAllocations,
@@ -29,6 +30,16 @@ describe("derivePaymentAllocationState", () => {
     expect(derivePaymentAllocationState(6000, [])).toBe("on_account");
     expect(derivePaymentAllocationState(6000, [{ amount: 1500 }])).toBe("partially_allocated");
     expect(derivePaymentAllocationState(6000, [{ amount: 6000 }])).toBe("fully_allocated");
+  });
+});
+
+describe("isSettledBill", () => {
+  it("remaining <= 0.009 settled hai (paise tolerance)", () => {
+    expect(isSettledBill({ remaining: 0 })).toBe(true);
+    expect(isSettledBill({ remaining: 0.009 })).toBe(true);
+    expect(isSettledBill({ remaining: -50 })).toBe(true);
+    expect(isSettledBill({ remaining: 0.01 })).toBe(false);
+    expect(isSettledBill({ remaining: 500 })).toBe(false);
   });
 });
 
@@ -112,6 +123,43 @@ describe("validatePaymentAllocations", () => {
     expect(result.allocations).toEqual([
       { sourceType: "job", sourceId: 101, amount: 3000, sourceCode: null, label: null },
     ]);
+  });
+
+  it("bill remaining se zyada allocation block hoti hai (bills diye jayein to)", () => {
+    const bills = [
+      {
+        sourceType: "job" as const,
+        sourceId: 101,
+        sourceCode: "28201",
+        label: "Job #28201",
+        billed: 5000,
+        received: 4000,
+        remaining: 1000,
+        state: "partial" as const,
+      },
+    ];
+    const ok = validatePaymentAllocations(
+      [{ sourceType: "job", sourceId: 101, amount: 1000 }],
+      2000,
+      bills
+    );
+    expect(ok.ok).toBe(true);
+
+    const over = validatePaymentAllocations(
+      [{ sourceType: "job", sourceId: 101, amount: 1000.01 }],
+      2000,
+      bills
+    );
+    expect(over.ok).toBe(false);
+    if (over.ok) return;
+    expect(over.errors.join(" ")).toContain("remaining");
+
+    const missing = validatePaymentAllocations(
+      [{ sourceType: "job", sourceId: 999, amount: 100 }],
+      2000,
+      bills
+    );
+    expect(missing).toMatchObject({ ok: false });
   });
 
   it("over-allocation block hoti hai", () => {

@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Receipt, Loader2, AlertCircle, Inbox, Printer } from "lucide-react";
+import { Receipt, Loader2, AlertCircle, Inbox, Printer, RotateCcw } from "lucide-react";
 import AllocationChips from "@/app/components/AllocationChips";
 import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
+import { PAYMENT_MODES } from "@/lib/payment-enums";
 
 type PaymentAllocation = {
   sourceType: "job" | "sale";
@@ -37,6 +38,9 @@ export default function MyPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [modeFilter, setModeFilter] = useState("all");
   const allocationUiEnabled = isPaymentAllocationUiEnabled();
 
   useEffect(() => {
@@ -59,6 +63,14 @@ export default function MyPaymentsPage() {
   }, [router]);
 
   const totalPaid = payments.reduce((s, p) => s + (p.amount || 0), 0);
+  const hasFilters = fromDate !== "" || toDate !== "" || modeFilter !== "all";
+  const filteredPayments = payments.filter((p) => {
+    if (modeFilter !== "all" && p.payment_mode !== modeFilter) return false;
+    const pd = (p.payment_date ?? "").slice(0, 10);
+    if (fromDate && (!pd || pd < fromDate)) return false;
+    if (toDate && (!pd || pd > toDate)) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-5">
@@ -78,6 +90,61 @@ export default function MyPaymentsPage() {
         </div>
       </div>
 
+      <div className="bg-panel border border-app rounded-2xl p-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-2 mb-1.5">
+            From Date
+          </label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="px-3 py-2 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-emerald-500/60"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-2 mb-1.5">
+            To Date
+          </label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="px-3 py-2 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-emerald-500/60"
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-2 mb-1.5">
+            Mode
+          </label>
+          <select
+            value={modeFilter}
+            onChange={(e) => setModeFilter(e.target.value)}
+            className="px-3 py-2 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-emerald-500/60"
+          >
+            <option value="all">All Modes</option>
+            {PAYMENT_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </select>
+        </div>
+        {hasFilters && (
+          <button
+            type="button"
+            onClick={() => {
+              setFromDate("");
+              setToDate("");
+              setModeFilter("all");
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-panel-2 border border-app rounded-xl text-xs font-bold text-muted hover:text-white transition-colors"
+          >
+            <RotateCcw size={13} /> Reset
+          </button>
+        )}
+      </div>
+
       {error && (
         <div className="flex items-center gap-2.5 bg-red-500/10 border border-red-500/30 text-red-400 text-sm font-semibold px-4 py-3 rounded-xl">
           <AlertCircle size={15} /> {error}
@@ -88,10 +155,14 @@ export default function MyPaymentsPage() {
         <div className="h-40 flex items-center justify-center text-muted-2">
           <Loader2 size={22} className="animate-spin" />
         </div>
-      ) : payments.length === 0 ? (
+      ) : filteredPayments.length === 0 ? (
         <div className="bg-panel border border-dashed border-app rounded-2xl p-10 text-center">
           <Inbox size={28} className="mx-auto text-app" />
-          <p className="text-muted font-bold text-sm mt-3">Abhi tak koi payment record nahi</p>
+          <p className="text-muted font-bold text-sm mt-3">
+            {payments.length === 0
+              ? "Abhi tak koi payment record nahi"
+              : "Is filter ke liye koi payment nahi mili"}
+          </p>
         </div>
       ) : (
         <div className="bg-panel border border-app rounded-2xl overflow-x-auto">
@@ -107,7 +178,7 @@ export default function MyPaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#21293d]">
-              {payments.map((p) => (
+              {filteredPayments.map((p) => (
                 <tr key={p.id} className="hover:bg-white/5 transition-colors">
                   <td className="px-4 py-3 text-app-2 text-sm whitespace-nowrap">
                     {fmtDate(p.payment_date)}

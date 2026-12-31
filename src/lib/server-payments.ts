@@ -34,6 +34,8 @@ export type PaymentRow = {
   amount: number;
   discount: number | null;
   payment_mode: string;
+  payment_type?: string | null;
+  loan_id?: number | null;
   remarks: string | null;
   /** Optional: purane payments me allocation rows nahi hote. */
   allocations?: PaymentAllocationView[];
@@ -110,6 +112,8 @@ export async function fetchPaymentsPageData(): Promise<PaymentsPageData> {
       amount: Number(r.amount) || 0,
       discount: r.discount == null ? null : Number(r.discount),
       payment_mode: (r.payment_mode as string) ?? "",
+      payment_type: r.payment_type == null ? null : String(r.payment_type),
+      loan_id: r.loan_id == null ? null : Number(r.loan_id),
       remarks: (r.remarks as string | null) ?? null,
       allocations,
       unallocated,

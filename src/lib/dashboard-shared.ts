@@ -47,6 +47,14 @@ export type RevenuePoint = { month: string; revenue: number };
 
 export type StatusPoint = { name: string; value: number; color: string };
 
+/** Aaj ka delivery/payment summary card (Dashboard BF5). */
+export type TodaySummary = {
+  deliveries: { count: number; amount: number };
+  payments: { count: number; total: number; byMode: Record<string, number> };
+  /** Pending collection amount (due > 0 clients). */
+  pendingCollection: number;
+};
+
 /** Server (server-dashboard.ts) se body ko milne wala first-paint payload. */
 export type DashboardInitialData = {
   profile: Profile;
@@ -57,6 +65,8 @@ export type DashboardInitialData = {
   recentPayments: RecentPayment[];
   lowStockItems: LowStockItem[];
   waitingSummary: WaitingSummary;
+  /** Aaj ki deliveries + payments (BF5); missing in older callers. */
+  todaySummary?: TodaySummary;
   /** Manager-only fixed-bill strip; null/missing when migration/grants absent. */
   recurringExpenses?: ExpenseBillsWidgetData | null;
 };

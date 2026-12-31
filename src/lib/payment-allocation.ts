@@ -54,6 +54,11 @@ export type AllocationValidation = AllocationValidationSuccess | AllocationValid
 /** 1 paisa tolerance — plan me `Math.abs(allocated - billed) <= 0.01` likha hai. */
 const PAISE_TOLERANCE = 1;
 
+/** Bill fully settle ho chuka hai (remaining 0 ya negative). Seed + API dono yahi use karte hain. */
+export function isSettledBill(bill: Pick<BillAllocationOption, "remaining">): boolean {
+  return bill.remaining <= 0.009;
+}
+
 export function toPaise(value: number): number {
   if (!Number.isFinite(value)) return Number.NaN;
   return Math.round(value * 100);
@@ -127,7 +132,11 @@ export function buildBillAllocationOptions(
  * - sum > net_amount (amount + discount) block
  * - under-allocation allowed → "On account"
  */
-export function validatePaymentAllocations(raw: unknown, netAmount: number): AllocationValidation {
+export function validatePaymentAllocations(
+  raw: unknown,
+  netAmount: number,
+  bills?: ReadonlyArray<BillAllocationOption>
+): AllocationValidation {
   const netPaise = toPaise(netAmount);
   if (!Number.isFinite(netPaise) || netPaise <= 0) {
     return { ok: false, errors: ["Payment amount valid nahi hai."] };
@@ -189,6 +198,27 @@ export function validatePaymentAllocations(raw: unknown, netAmount: number): All
         paise,
         order: order++,
       });
+    }
+  }
+
+  // Bill-level guard (optional): kisi bill ke remaining se zyada adjust mat hone do.
+  if (bills) {
+    for (const entry of merged.values()) {
+      const d = entry.draft;
+      const bill = bills.find((b) => b.sourceType === d.sourceType && b.sourceId === d.sourceId);
+      if (!bill) {
+        errors.push(`${d.label || d.sourceCode || `Bill #${d.sourceId}`} available nahi hai (settled ya delete).`);
+        continue;
+      }
+      if (bill.remaining <= 0.009) {
+        errors.push(`${d.label || d.sourceCode || `Bill #${d.sourceId}`} fully settle ho chuka hai.`);
+        continue;
+      }
+      if (entry.paise > toPaise(bill.remaining)) {
+        errors.push(
+          `${d.label || d.sourceCode || `Bill #${d.sourceId}`} ka remaining ₹${normalizeMoney(bill.remaining).toFixed(2)} hai — isse zyada adjust nahi ho sakta.`
+        );
+      }
     }
   }
 

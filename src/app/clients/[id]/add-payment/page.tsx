@@ -28,6 +28,7 @@ import { useClientActionSeed } from "../ClientActionSeed";
 import PaymentAllocationPicker from "@/app/components/PaymentAllocationPicker";
 import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
 import {
+  isSettledBill,
   validatePaymentAllocations,
   type BillAllocationOption,
   type PaymentAllocationDraft,
@@ -99,7 +100,10 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   const [loading, setLoading] = useState(false);
   const [clientName, setClientName] = useState(paySeed?.name ?? "");
   const [balance, setBalance] = useState<number | null>(paySeed ? paySeed.balance : null);
+  const [allJobs, setAllJobs] = useState<JobOption[]>(paySeed?.jobs ?? []);
+  // Settled jobs/sales (remaining<=0) hidden from selection — see filter effect below
   const [jobs, setJobs] = useState<JobOption[]>(paySeed?.jobs ?? []);
+  const [allSales, setAllSales] = useState<SaleOption[]>(paySeed?.directSales ?? []);
   const [directSales, setDirectSales] = useState<SaleOption[]>(paySeed?.directSales ?? []);
   const [loans, setLoans] = useState<ActiveLoanOption[]>(paySeed?.loans ?? []);
 
@@ -198,7 +202,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
           .select("id, job_id, code, item, amount, status")
           .eq("client_name", String(clientId))
           .order("date_created", { ascending: false });
-        setJobs(jobsData || []);
+        setAllJobs(jobsData || []);
 
         // BUG FIX 8: created_at → date_created
         const { data: salesData } = await supabase
@@ -206,7 +210,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
           .select("id, sale_code, total_amount")
           .eq("client_id", clientId)
           .order("date_created", { ascending: false });
-        setDirectSales(salesData || []);
+        setAllSales(salesData || []);
       } catch (err) {
         console.error("fetchData:", err instanceof Error ? err.message : JSON.stringify(err));
       } finally {
@@ -220,7 +224,8 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
   // fetchClientAllocationData() call karta hai). Kill-switch OFF par koi network
   // nahi — purana form waise hi chalega.
   useEffect(() => {
-    if (!allocationUiEnabled || !Number.isFinite(clientId) || clientId <= 0) return;
+    // Read-only bills legacy path (alloc UI OFF) me bhi load hote hain — settlement guard ke liye zaroori.
+    if (!Number.isFinite(clientId) || clientId <= 0) return;
     // Seed safe hai (server RSC se aata hai) — extra round-trip ki zarurat nahi.
     if (paySeed?.allocationBills) {
       setAllocationBills(paySeed.allocationBills);
@@ -246,13 +251,41 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
     return () => {
       alive = false;
     };
-  }, [clientId, allocationUiEnabled, paySeed?.allocationBills]);
+  }, [clientId, paySeed?.allocationBills]);
 
   // ── DERIVED ────────────────────────────────────────────────────────────
   const netAmount = (parseFloat(amount) || 0) + (parseFloat(discount) || 0);
 
   const remainingForJob = (jobId: number) =>
     allocationBills.find((b) => b.sourceType === "job" && b.sourceId === jobId)?.remaining;
+
+  const remainingForSale = (saleCode: string) =>
+    allocationBills.find((b) => b.sourceType === "sale" && b.sourceCode === saleCode)?.remaining;
+
+  // ── BUG FIX BF1: Hide settled jobs/sales from selection ──
+  // Seed aur API dono sirf unsettled bills bhejte hain (BF2), phir bhi
+  // isSettledBill se defensive filter — settled kabhi select na ho.
+  useEffect(() => {
+    if (loadingBills) return;
+    const unsettledJobIds = new Set(
+      allocationBills
+        .filter((b) => b.sourceType === "job" && !isSettledBill(b))
+        .map((b) => Number(b.sourceId))
+    );
+    setJobs((allJobs || []).filter((j) => unsettledJobIds.has(j.id)));
+
+    const unsettledSaleCodes = new Set(
+      allocationBills
+        .filter((b) => b.sourceType === "sale" && !isSettledBill(b))
+        .map((b) => b.sourceCode ?? "")
+        .filter(Boolean)
+    );
+    setDirectSales((allSales || []).filter((s) => unsettledSaleCodes.has(s.sale_code)));
+  }, [allocationBills, allJobs, allSales, loadingBills]);
+
+  const hiddenJobCount = Math.max(0, allJobs.length - jobs.length);
+  const hiddenSaleCount = Math.max(0, allSales.length - directSales.length);
+  const hiddenJobs = allJobs.filter((j) => !jobs.some((x) => x.id === j.id));
 
   /**
    * Job/sale select hote hi ek allocation prefill — user chahe to picker me
@@ -269,7 +302,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
     const bill =
       referenceType === "job"
         ? (() => {
-            const job = jobs.find((j) => String(j.id) === selectedJobId);
+            const job = allJobs.find((j) => String(j.id) === selectedJobId);
             return job
               ? allocationBills.find((b) => b.sourceType === "job" && b.sourceId === job.id)
               : undefined;
@@ -316,7 +349,7 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
     referenceType,
     selectedJobId,
     billNo,
-    jobs,
+    allJobs,
     allocationBills,
     netAmount,
     allocations,
@@ -358,13 +391,13 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
       // STEP C: non-loan payments allocation API se (cash + adjustment atomic).
       // Loan flow neeche wale direct insert me hi rehta hai — koi allocation nahi.
       if (allocationUiEnabled && referenceType !== "loan") {
-        const checked = validatePaymentAllocations(allocations, netAmount);
+        const checked = validatePaymentAllocations(allocations, netAmount, allocationBills);
         if (!checked.ok) {
           toast.error(checked.errors.join(" "));
           return;
         }
         if (referenceType === "job" && selectedJobId) {
-          const job = jobs.find((j) => String(j.id) === selectedJobId);
+          const job = allJobs.find((j) => String(j.id) === selectedJobId);
           referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
         } else if (referenceType === "sale" && billNo) {
           referenceLabel = `Sale ${billNo}`;
@@ -395,13 +428,29 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
           remarks: remarks.trim() || null,
         };
 
-        // BUG FIX 9: job_id in client_payments is TEXT (e.g. "28201")
-        // Do NOT parseInt — find the string job_id from the selected job record
+        // ── BUG FIX BF3: Legacy path settlement guard (data integrity) ──
+        // Settlement check hona chahiye taaki settled job/sale par dobara payment na ho sake.
         if (referenceType === "job" && selectedJobId) {
-          const job = jobs.find((j) => String(j.id) === selectedJobId);
+          const job = allJobs.find((j) => String(j.id) === selectedJobId);
+          const jobBill = job
+            ? allocationBills?.find((b) => b.sourceType === "job" && b.sourceId === job.id)
+            : undefined;
+          if (jobBill && isSettledBill(jobBill)) {
+            setLoading(false);
+            toast.error("Ye job fully settle ho chuka hai — dobara payment nahi daala ja sakta.");
+            return;
+          }
           paymentData.job_id = job?.job_id ?? null;
           referenceLabel = `Job #${job?.job_id ?? selectedJobId}`;
         } else if (referenceType === "sale" && billNo) {
+          const saleBill = allocationBills?.find(
+            (b) => b.sourceType === "sale" && b.sourceCode === billNo
+          );
+          if (saleBill && isSettledBill(saleBill)) {
+            setLoading(false);
+            toast.error("Ye sale fully settle ho chuka hai — dobara payment nahi daala ja sakta.");
+            return;
+          }
           paymentData.bill_no = billNo;
           referenceLabel = `Sale ${billNo}`;
         } else if (referenceType === "loan" && selectedLoanId) {
@@ -727,6 +776,9 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                   {directSales.map((sale) => (
                     <option key={sale.id} value={sale.sale_code}>
                       {sale.sale_code} — {inr(sale.total_amount)}
+                      {remainingForSale(sale.sale_code) !== undefined && (
+                        <> · Remaining {inr(remainingForSale(sale.sale_code)!)}</>
+                      )}
                     </option>
                   ))}
                 </select>
@@ -747,6 +799,36 @@ export default function AddPaymentPage({ params }: { params: Promise<{ id: strin
                   ))}
                 </select>
               )}
+
+              {(referenceType === "job" || referenceType === "sale") &&
+                (referenceType === "job" ? hiddenJobCount : hiddenSaleCount) > 0 && (
+                  <details className="mt-2 rounded-xl border border-app bg-panel-2/40 px-3 py-2">
+                    <summary className="cursor-pointer text-[11px] font-bold text-emerald-400 select-none">
+                      ✅ {referenceType === "job" ? hiddenJobCount : hiddenSaleCount}{" "}
+                      {referenceType === "job" ? "jobs" : "sales"} already settled (hidden from
+                      selection)
+                    </summary>
+                    {referenceType === "job" ? (
+                      <div className="mt-2 space-y-1">
+                        {hiddenJobs.map((j) => (
+                          <div key={j.id} className="text-[11px] text-muted font-semibold">
+                            {j.job_id || `#${j.id}`} — {j.item} · Settled
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mt-2 space-y-1">
+                        {allSales
+                          .filter((s) => !directSales.some((x) => x.id === s.id))
+                          .map((s) => (
+                            <div key={s.id} className="text-[11px] text-muted font-semibold">
+                              {s.sale_code} — {inr(s.total_amount)} · Settled
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </details>
+                )}
 
               {allocationUiEnabled && referenceType === "none" && (
                 <p className="mt-2 text-[10px] leading-relaxed text-muted">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireStaffWithRole } from "@/lib/api-auth";
 import { fetchClientAllocationData } from "@/lib/server-payment-allocations";
+import { isSettledBill } from "@/lib/payment-allocation";
 
 /** Staff UI ke liye bill + received/remaining options (read-only). */
 export async function GET(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const { bills } = await fetchClientAllocationData(clientId);
-    const filtered = includeSettled ? bills : bills.filter((b) => b.remaining > 0.009);
+    const filtered = includeSettled ? bills : bills.filter((b) => !isSettledBill(b));
     return NextResponse.json({ bills: filtered, settledCount: bills.length - filtered.length });
   } catch (error) {
     return NextResponse.json(

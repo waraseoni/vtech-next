@@ -47,6 +47,8 @@ import {
 import { exportToCSV, printTable } from "@/lib/exportUtils";
 import SearchableSelect from "@/components/SearchableSelect";
 import { toast } from "@/lib/toast";
+import { useRole } from "@/lib/useRole";
+import { isAdminRole } from "@/lib/requireAdmin";
 import { DataTable } from "@/components/ui";
 
 type PaymentForm = {
@@ -69,7 +71,20 @@ const fmtMoney = (value: number) =>
   `₹${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (date: string) =>
   formatIST(date.slice(0, 10), { day: "2-digit", month: "short", year: "numeric" });
-const paymentCode = (id: number) => `PY-${String(id).padStart(4, "0")}`;
+const paymentCode = (id: number) => `PAY-${id}`;
+
+const isOnAccountRow = (p: PaymentRow) =>
+  (p.allocations?.length ?? 0) === 0 && !p.legacyJobId && !p.legacyBillNo && !p.loan_id;
+const rowTypeLabel = (p: PaymentRow) => {
+  if (p.payment_type) return p.payment_type;
+  return isOnAccountRow(p) ? "On Account" : "Full";
+};
+const rowRefType = (p: PaymentRow): "job" | "sale" | "loan" | "none" => {
+  if (p.loan_id) return "loan";
+  if ((p.allocations ?? []).some((a) => a.sourceType === "job") || p.legacyJobId) return "job";
+  if ((p.allocations ?? []).some((a) => a.sourceType === "sale") || p.legacyBillNo) return "sale";
+  return "none";
+};
 const clientName = (c?: Client | null) =>
   c ? [c.firstname, c.middlename, c.lastname].filter(Boolean).join(" ").trim() : "-";
 
@@ -86,6 +101,8 @@ type RawPaymentRow = PaymentRow & {
   }>;
   job_id?: string | null;
   bill_no?: string | null;
+  payment_type?: string | null;
+  loan_id?: number | null;
 };
 
 function normalizePaymentRow(raw: RawPaymentRow): PaymentRow {
@@ -119,6 +136,8 @@ function normalizePaymentRow(raw: RawPaymentRow): PaymentRow {
     amount: Number(raw.amount) || 0,
     discount: raw.discount == null ? null : Number(raw.discount),
     payment_mode: raw.payment_mode ?? "",
+    payment_type: raw.payment_type ?? null,
+    loan_id: raw.loan_id == null ? null : Number(raw.loan_id),
     remarks: raw.remarks ?? null,
     allocations,
     unallocated,
@@ -161,6 +180,8 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const { role } = useRole();
+  const isAdmin = isAdminRole(role);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -168,8 +189,11 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
   const [payments, setPayments] = useState<PaymentRow[]>(initialPayments);
   const [search, setSearch] = useState(searchParams.get("q") || "");
   const [clientFilter, setClientFilter] = useState(searchParams.get("client") || "all");
-  const [fromDate, setFromDate] = useState(searchParams.get("from") || startOfMonthIST());
-  const [toDate, setToDate] = useState(searchParams.get("to") || endOfMonthIST());
+  const [modeFilter, setModeFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [refFilter, setRefFilter] = useState("all");
+  const [fromDate, setFromDate] = useState(searchParams.get("from") || istToday);
+  const [toDate, setToDate] = useState(searchParams.get("to") || istToday);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<PaymentForm>({
     id: null,
@@ -263,6 +287,9 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       if (fromDate && pd < fromDate) return false;
       if (toDate && pd > toDate) return false;
       if (clientFilter !== "all" && p.client_id !== Number(clientFilter)) return false;
+      if (modeFilter !== "all" && p.payment_mode !== modeFilter) return false;
+      if (typeFilter !== "all" && rowTypeLabel(p) !== typeFilter) return false;
+      if (refFilter !== "all" && rowRefType(p) !== refFilter) return false;
       if (!search.trim()) return true;
       const term = search.toLowerCase();
       const cn = clientName(clientMap.get(p.client_id));
@@ -272,7 +299,7 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
         (p.payment_mode || "").toLowerCase().includes(term)
       );
     });
-  }, [payments, fromDate, toDate, clientFilter, search, clientMap]);
+  }, [payments, fromDate, toDate, clientFilter, modeFilter, typeFilter, refFilter, search, clientMap]);
 
   const totalPages = itemsPerPage === -1 ? 1 : Math.ceil(filtered.length / itemsPerPage);
   const paginated = useMemo(
@@ -372,7 +399,7 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
       if (!form.id && ALLOC_UI) {
         // Step C: naya payment client + server validation ke baad atomic RPC se.
         const net = Math.round((amt + disc) * 100) / 100;
-        const checked = validatePaymentAllocations(allocations, net);
+        const checked = validatePaymentAllocations(allocations, net, bills);
         if (!checked.ok) {
           toast.error(checked.errors.join(" "));
           setSaving(false);
@@ -439,14 +466,21 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
   };
 
   const deleteP = async (id: number) => {
+    if (!isAdmin) {
+      toast.error("Sirf admin payment delete kar sakta hai.");
+      return;
+    }
     if (!confirm("Delete payment?")) return;
     try {
-      const { error } = await supabase.from("client_payments").delete().eq("id", id);
-      if (error) throw error;
+      const res = await fetch(`/api/payments?id=${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error || "Delete failed");
+      }
       toast.success("Deleted");
       await loadData();
-    } catch {
-      toast.error("Delete failed");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
     }
   };
 
@@ -461,11 +495,14 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
     setCurrentPage(1);
   };
   const reset = () => {
-    const r = getMonthRange(0);
+    const today = todayIST();
     setSearch("");
     setClientFilter("all");
-    setFromDate(r.from);
-    setToDate(r.to);
+    setModeFilter("all");
+    setTypeFilter("all");
+    setRefFilter("all");
+    setFromDate(today);
+    setToDate(today);
     setCurrentPage(1);
   };
 
@@ -534,7 +571,7 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
 
       {/* Filters */}
       <div className="bg-panel border border-app rounded-2xl p-5 mb-6">
-        <div className="grid gap-4 xl:grid-cols-[1fr_200px_150px_150px]">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
               Search
@@ -604,6 +641,64 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
               }}
               className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60 transition-all"
             />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+              Mode
+            </label>
+            <select
+              value={modeFilter}
+              onChange={(e) => {
+                setModeFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60 transition-all"
+            >
+              <option value="all">All Modes</option>
+              {PAYMENT_MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {mode}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+              Type
+            </label>
+            <select
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60 transition-all"
+            >
+              <option value="all">All Types</option>
+              {["Full", "Partial", "Advance", "On Account"].map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted mb-1.5">
+              Reference
+            </label>
+            <select
+              value={refFilter}
+              onChange={(e) => {
+                setRefFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full px-3 py-2.5 bg-app border border-app rounded-xl text-sm text-white outline-none focus:border-purple-500/60 transition-all"
+            >
+              <option value="all">All References</option>
+              <option value="job">Job</option>
+              <option value="sale">Sale</option>
+              <option value="loan">Loan</option>
+            </select>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -773,6 +868,27 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     </span>
                   ),
                 },
+                {
+                  key: "payment_type",
+                  header: "Type",
+                  render: (p) => {
+                    const label = rowTypeLabel(p);
+                    const isPartial = label === "Partial";
+                    return (
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                          isPartial
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                            : label === "On Account"
+                              ? "border-violet-500/30 bg-violet-500/10 text-violet-300"
+                              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    );
+                  },
+                },
                 ...(ALLOC_UI
                   ? [
                       {
@@ -805,12 +921,15 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                       >
                         <Pencil size={14} />
                       </button>
-                      <button
-                        onClick={() => deleteP(p.id)}
-                        className="p-2 hover:bg-panel-2 rounded-lg text-muted hover:text-red-400"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => deleteP(p.id)}
+                          title="Delete (admin only)"
+                          className="p-2 hover:bg-panel-2 rounded-lg text-muted hover:text-red-400"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   ),
                 },
@@ -832,9 +951,14 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                       </button>
                       <div className="text-xs text-muted mt-1">{fmtDate(p.payment_date)}</div>
                     </div>
-                    <span className="inline-flex rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-blue-300">
-                      {p.payment_mode}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex rounded-full border border-blue-500/20 bg-blue-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-blue-300">
+                        {p.payment_mode}
+                      </span>
+                      <span className="inline-flex rounded-full border border-app px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted">
+                        {rowTypeLabel(p)}
+                      </span>
+                    </div>
                   </div>
                   <div className="text-sm font-bold text-white mb-1">
                     {clientName(clientMap.get(p.client_id))}
@@ -879,12 +1003,15 @@ export default function PaymentsPageInner({ initialClients, initialPayments }: P
                     >
                       <Pencil size={12} /> Edit
                     </button>
-                    <button
-                      onClick={() => deleteP(p.id)}
-                      className="py-2 px-3 bg-red-600/20 border border-red-500/30 rounded-xl text-xs font-bold text-red-400"
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={() => deleteP(p.id)}
+                        title="Delete (admin only)"
+                        className="py-2 px-3 bg-red-600/20 border border-red-500/30 rounded-xl text-xs font-bold text-red-400"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

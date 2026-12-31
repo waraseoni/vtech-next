@@ -63,6 +63,7 @@ import {
   type DashboardInitialData,
   type RecentJob,
   type Stat,
+  type TodaySummary,
 } from "@/lib/dashboard-shared";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -250,6 +251,11 @@ export default function DashboardBody({ initial }: { initial: DashboardInitialDa
   const recentPayments = initial.recentPayments;
   const lowStockItems = initial.lowStockItems;
   const waitingSummary = initial.waitingSummary;
+  const todaySummary = initial.todaySummary ?? {
+    deliveries: { count: 0, amount: 0 },
+    payments: { count: 0, total: 0, byMode: {} },
+    pendingCollection: 0,
+  };
   const recurringExpenses = initial.recurringExpenses ?? null;
 
   // ── AUTH CHECK ──────────────────────────────────────────────────────────
@@ -789,6 +795,9 @@ export default function DashboardBody({ initial }: { initial: DashboardInitialDa
           color="indigo"
         />
       </section>
+
+      {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━ TODAY'S SUMMARY (BF5) */}
+      <TodaySummaryCard summary={todaySummary} />
 
       {/* ━━━━━━━━━━━━━━━━━━━━━━━━━━ TODAY'S BOARD (Sprint 3 #11) */}
       <TodayBoardStrip stats={stats} recentJobs={recentJobs} />
@@ -1518,6 +1527,97 @@ const BOARD_COLS: {
     statKey: "deliveredJobs",
   },
 ];
+
+function TodaySummaryCard({ summary }: { summary: TodaySummary }) {
+  const modeChips = Object.entries(summary.payments.byMode)
+    .filter(([, amt]) => amt > 0)
+    .sort((a, b) => b[1] - a[1]);
+  return (
+    <section className="glass rounded-3xl border theme-border overflow-hidden">
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-app-2 dark:border-app">
+        <div>
+          <h3 className="text-sm font-black text-app dark:text-white flex items-center gap-2">
+            <IndianRupee size={13} className="text-emerald-400" /> Today
+          </h3>
+          <p className="text-muted-2 text-[10px] font-bold uppercase tracking-wider">
+            Aaj ki delivery aur payment
+          </p>
+        </div>
+        <Link
+          href="/payments"
+          className="flex items-center gap-1 text-blue-400 hover:text-blue-300 text-xs font-black transition no-underline uppercase tracking-wider"
+        >
+          All Payments <ChevronRight size={12} />
+        </Link>
+      </div>
+      <div className="p-4 grid gap-3 sm:grid-cols-3">
+        <Link
+          href="/payments"
+          className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 hover:brightness-110 transition-all no-underline block"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-400">
+              <CreditCard size={12} /> Today&apos;s Payments
+            </span>
+            <span className="text-xl font-black text-emerald-400 leading-none">
+              {summary.payments.count}
+            </span>
+          </div>
+          <p className="mt-2 text-sm font-black text-app dark:text-white">
+            {inr(summary.payments.total, 2)}
+          </p>
+          {modeChips.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {modeChips.map(([mode, amt]) => (
+                <span
+                  key={mode}
+                  className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                >
+                  {mode} {inr(amt)}
+                </span>
+              ))}
+            </div>
+          )}
+        </Link>
+        <Link
+          href="/jobs?status=5"
+          className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-3.5 hover:brightness-110 transition-all no-underline block"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-blue-400">
+              <CheckCircle size={12} /> Today&apos;s Deliveries
+            </span>
+            <span className="text-xl font-black text-blue-400 leading-none">
+              {summary.deliveries.count}
+            </span>
+          </div>
+          <p className="mt-2 text-sm font-black text-app dark:text-white">
+            {inr(summary.deliveries.amount, 2)}
+          </p>
+          <p className="mt-1 text-[10px] font-bold text-muted-2">
+            Delivered jobs (status = Delivered)
+          </p>
+        </Link>
+        <Link
+          href="/payments"
+          className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 hover:brightness-110 transition-all no-underline block"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-400">
+              <Hourglass size={12} /> Pending Collection
+            </span>
+          </div>
+          <p className="mt-2 text-sm font-black text-amber-400">
+            {inr(summary.pendingCollection, 2)}
+          </p>
+          <p className="mt-1 text-[10px] font-bold text-muted-2">
+            Clients with outstanding due
+          </p>
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 function TodayBoardStrip({ stats, recentJobs }: { stats: Stat; recentJobs: RecentJob[] }) {
   const active = BOARD_COLS.reduce((s, c) => s + n(stats[c.statKey]), 0);

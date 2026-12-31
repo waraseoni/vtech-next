@@ -12,9 +12,19 @@ import {
   type DailyPaymentsResult,
 } from "@/lib/daily-payments-data";
 import { exportToCSV, printTable } from "@/lib/exportUtils";
-import { formatIST } from "@/lib/dateUtils";
+import { formatIST, parseISTDate, toISTDatePart, todayIST } from "@/lib/dateUtils";
 import { toast } from "@/lib/toast";
-import { Calendar, Download, Loader2, Printer, RefreshCw, Search } from "lucide-react";
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+} from "lucide-react";
 
 const money = (n: number) =>
   `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -73,8 +83,15 @@ export default function DailyPaymentsBody({
   }, []);
 
   const handleDateChange = (nextDate: string) => {
+    if (!nextDate) return;
     setDate(nextDate);
     void loadDate(nextDate);
+  };
+
+  const shiftDate = (days: number) => {
+    const d = parseISTDate(date);
+    d.setDate(d.getDate() + days);
+    handleDateChange(toISTDatePart(d));
   };
 
   const filteredRows = useMemo(() => {
@@ -250,6 +267,33 @@ export default function DailyPaymentsBody({
             className="bg-transparent text-xs font-bold text-white outline-none"
           />
         </div>
+        <button
+          type="button"
+          onClick={() => shiftDate(-1)}
+          disabled={loading}
+          className="inline-flex items-center gap-1 rounded-xl border border-app bg-panel-2 px-2.5 py-1.5 text-xs font-bold text-muted hover:text-white hover:bg-panel disabled:opacity-50"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          Prev Day
+        </button>
+        <button
+          type="button"
+          onClick={() => shiftDate(1)}
+          disabled={loading}
+          className="inline-flex items-center gap-1 rounded-xl border border-app bg-panel-2 px-2.5 py-1.5 text-xs font-bold text-muted hover:text-white hover:bg-panel disabled:opacity-50"
+        >
+          Next Day
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleDateChange(todayIST())}
+          disabled={loading || date === todayIST()}
+          className="inline-flex items-center gap-1 rounded-xl border border-app bg-panel-2 px-2.5 py-1.5 text-xs font-bold text-muted hover:text-white hover:bg-panel disabled:opacity-50"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Today (Reset)
+        </button>
         <select
           value={sourceFilter}
           onChange={(e) => setSourceFilter(e.target.value as "all" | DailyPaymentSourceKind)}

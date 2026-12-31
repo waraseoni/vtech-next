@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchClientContactsWith, type ClientContact } from "@/lib/clientContactsQuery";
-import { isPaymentAllocationUiEnabled } from "@/lib/payment-allocation-flag";
-import type { BillAllocationOption } from "@/lib/payment-allocation";
+import { isSettledBill, type BillAllocationOption } from "@/lib/payment-allocation";
 import { buildClientAllocationData } from "@/lib/payment-allocation-read";
 
 /**
@@ -191,7 +190,7 @@ async function loadPaymentAllocationBills(
   supabase: SupabaseClient,
   clientId: number
 ): Promise<BillAllocationOption[] | undefined> {
-  if (typeof window !== "undefined" || !isPaymentAllocationUiEnabled()) return undefined;
+  if (typeof window !== "undefined") return undefined;
   try {
     const [{ data: jobs }, { data: sales }, { data: payments }] = await Promise.all([
       supabase
@@ -213,7 +212,8 @@ async function loadPaymentAllocationBills(
       (sales ?? []) as Parameters<typeof buildClientAllocationData>[1],
       (payments ?? []) as Parameters<typeof buildClientAllocationData>[2]
     );
-    return data.bills;
+    // Settled bills chhod do — API route (`includeSettled=false` default) bhi wahi karta hai.
+    return data.bills.filter((b) => !isSettledBill(b));
   } catch {
     return undefined;
   }
