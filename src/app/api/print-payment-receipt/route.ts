@@ -5,6 +5,7 @@ import { requireStaff, requireClient } from "@/lib/api-auth";
 import { escHtml, getPrintShop } from "@/lib/print-shop";
 import { printHtmlResponse } from "@/lib/print-html";
 import { numberToWords } from "@/lib/numberToWords";
+import { waLink } from "@/lib/whatsapp";
 
 // Client payment की रसीद (receipt) — print-* route pattern par.
 // Auth dual-mode hai:
@@ -200,6 +201,31 @@ export async function GET(request: NextRequest) {
   const printedOn = fmtDate(new Date().toISOString());
   const discountVal = Number(pay.discount) || 0;
 
+  const waLines = [
+    `🧾 *प्राप्ति रसीद / Payment Receipt*`,
+    `*${SHOP.name}*`,
+    ``,
+    `नमस्ते *${clientName}* जी! 🙏`,
+    `आपका पेमेंट प्राप्त हो गया है। विवरण:`,
+    ``,
+    `• *Receipt No.:* PAY-${pay.id}`,
+    `• *Date:* ${fmtDate(pay.payment_date)}`,
+    `• *Amount Paid:* ${inr(pay.amount)}`,
+    ...(Number(pay.discount) > 0
+      ? [`• *Discount:* ${inr(pay.discount)}`, `• *Total Settled:* ${inr(netAmount)}`]
+      : []),
+    `• *Payment Mode:* ${pay.payment_mode || "—"}`,
+    ...(referenceLabel ? [`• *Reference:* ${referenceLabel}`] : []),
+    ...(pay.remarks ? [`• *Remarks:* ${pay.remarks}`] : []),
+    remainingDue > 0
+      ? `• *Remaining Due:* ${inr(remainingDue)}`
+      : `• *Account Status:* Settled (No Due) ✅`,
+    ``,
+    `धन्यवाद! किसी भी सहायता के लिए संपर्क करें।`,
+    `— ${SHOP.name}`,
+  ];
+  const waHref = waLink(contact, waLines.join("\n"));
+
   const html = `<!DOCTYPE html>
 <html>
 <head>
@@ -310,19 +336,7 @@ export async function GET(request: NextRequest) {
   <script>
     document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "p") { e.preventDefault(); window.print(); } });
     window.shareWA = function () {
-      var txt = ${JSON.stringify(
-        `प्राप्ति रसीद / Payment Receipt\n` +
-          `${SHOP.name}\n` +
-          `Receipt No.: PAY-${pay.id}\n` +
-          `Date: ${fmtDate(pay.payment_date)}\n` +
-          `Received from: ${clientName}\n` +
-          `Net Amount: ${inr(netAmount)}\n` +
-          `Mode: ${pay.payment_mode || "—"}\n` +
-          (referenceLabel ? `Reference: ${referenceLabel}\n` : "") +
-          `Remaining Due: ${inr(remainingDue)}\n` +
-          `— Received with thanks —`
-      )};
-      window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank", "noopener");
+      window.open(${JSON.stringify(waHref)}, "_blank", "noopener");
     };
   </script>
 </body>
