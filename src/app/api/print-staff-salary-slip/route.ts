@@ -132,7 +132,9 @@ export async function GET(req: NextRequest) {
   const name = [mech.firstname, mech.middlename, mech.lastname].filter(Boolean).join(" ");
   const defaultRate = Number(mech.daily_salary) || 0;
   const attendance = (attRes || []) as StaffAttendanceRow[];
-  const commissions = (commRes || []) as (StaffCommissionRow & { date_completed?: string | null })[];
+  const commissions = (commRes || []) as (StaffCommissionRow & {
+    date_completed?: string | null;
+  })[];
   const advances = (advRes || []) as StaffAdvanceRow[];
   const history = (histRes || []) as SalaryHistoryRow[];
   const loans = (loansRes.data ?? []) as StaffLoanRow[];
