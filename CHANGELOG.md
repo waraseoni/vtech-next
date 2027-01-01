@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.103.0](https://github.com/waraseoni/vtech-next/compare/v1.102.0...v1.103.0) (2027-01-01)
+
+### Features
+
+* **po:** internal estimate improvements, repeat PO, staff loan/salary print routes ([4afc718](https://github.com/waraseoni/vtech-next/commit/4afc7182d7215182b596387ef1103040fa4b709e))
+
 ## [1.102.0](https://github.com/waraseoni/vtech-next/compare/v1.101.0...v1.102.0) (2026-12-31)
 
 ### Features
