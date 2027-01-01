@@ -213,6 +213,7 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     "expected_date",
     "notes",
     "total_amount",
+    "estimated_total",
     "expenses",
     "freight_paid_by",
     "received_date",
@@ -226,6 +227,7 @@ const TABLE_COLUMNS: Record<string, string[]> = {
     "qty_ordered",
     "qty_received",
     "unit_cost",
+    "estimated_unit_cost",
     "date_created",
   ],
   transaction_list: [

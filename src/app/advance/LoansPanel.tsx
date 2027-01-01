@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Trash2,
   List,
+  Printer,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { monthKeyIST, round2, suggestEmi, installmentsLeft } from "@/lib/staff-ledger";
@@ -617,6 +618,29 @@ export default function LoansPanel({
   const dueTotal = round2(dueLoans.reduce((s, l) => s + (Number(l.emi_due) || 0), 0));
   const closed = loans.filter((l) => l.status !== "active");
   const paysFor = (loanId: number) => payments.filter((p) => p.loan_id === loanId);
+
+  // Overdue EMI = active loan jisme start_month se current month tak koi month ka
+  // EMI record nahi hua aur plan_outstanding > 0.
+  const overdueMonthsOf = (loan: Loan): string[] => {
+    if (loan.status !== "active" || (Number(loan.plan_outstanding) || 0) <= 0) return [];
+    const paidMonths = new Set(paysFor(loan.id).map((p) => p.month));
+    const out: string[] = [];
+    let m = loan.start_month;
+    const now = currentMonthKey();
+    let guard = 0;
+    while (m <= now && guard < 24) {
+      if (!paidMonths.has(m)) out.push(m);
+      if (m === now) break;
+      m = addMonthKey(m, 1);
+      guard++;
+    }
+    return out;
+  };
+  const overdueLoans = active
+    .map((l) => ({ loan: l, months: overdueMonthsOf(l) }))
+    .filter((x) => x.months.length > 0);
+  const overdueLoanCount = overdueLoans.length;
+  const overdueMonthCount = overdueLoans.reduce((s, x) => s + x.months.length, 0);
   const selectedMech = mechById.get(Number(newForm.mechanic_id));
   const selectedHasContact = !!selectedMech?.contact;
   const editPaid = editLoan
@@ -671,6 +695,21 @@ export default function LoansPanel({
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-300">
           Tables abhi DB me nahi hain — migration{" "}
           <span className="font-mono">20261231_staff_advance_loans.sql</span> chalao.
+        </div>
+      )}
+      {overdueLoanCount > 0 && (
+        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-bold text-red-300 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            ⚠ {overdueLoanCount} active loan(s) me {overdueMonthCount} month(s) ka EMI record nahi
+            hua — overdue.
+          </span>
+          <span className="text-red-200/80 font-medium">
+            {overdueLoans
+              .slice(0, 3)
+              .map((x) => `${nameOf(x.loan.mechanic_id)} #${x.loan.id}`)
+              .join(", ")}
+            {overdueLoans.length > 3 ? ` +${overdueLoans.length - 3}` : ""}
+          </span>
         </div>
       )}
       <div className="flex items-center justify-between bg-panel border border-app rounded-2xl px-4 py-3">
@@ -849,6 +888,11 @@ export default function LoansPanel({
                     <tr key={l.id} className="border-t border-app/50 align-top">
                       <td className="px-3 py-2.5 text-xs font-bold text-app-2">
                         {nameOf(l.mechanic_id)}
+                        {overdueMonthsOf(l).length > 0 && (
+                          <span className="block text-[10px] font-bold text-red-400">
+                            Overdue: {overdueMonthsOf(l).length} month(s)
+                          </span>
+                        )}
                         {l.note && (
                           <span className="block text-[10px] text-muted font-medium">{l.note}</span>
                         )}
@@ -888,6 +932,18 @@ export default function LoansPanel({
                               <MessageCircle size={11} />
                             </button>
                           )}
+                          <button
+                            onClick={() =>
+                              window.open(
+                                `/api/print-staff-loan?mechanic_id=${l.mechanic_id}`,
+                                "_blank"
+                              )
+                            }
+                            className="w-7 h-7 flex items-center justify-center bg-panel-2 border border-app text-muted rounded-lg hover:text-white transition-all"
+                            title="Staff loan statement print karo"
+                          >
+                            <Printer size={11} />
+                          </button>
                           <button
                             onClick={() => openEditLoan(l)}
                             className="w-7 h-7 flex items-center justify-center bg-blue-500/20 border border-blue-500/30 text-blue-400 rounded-lg hover:bg-blue-500/30 transition-all"

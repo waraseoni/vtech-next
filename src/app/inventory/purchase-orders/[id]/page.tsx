@@ -28,6 +28,7 @@ import {
   Loader2,
   X,
   MessageCircle,
+  Copy,
 } from "lucide-react";
 
 type POStatus = "pending" | "ordered" | "partially_received" | "received" | "cancelled";
@@ -41,6 +42,7 @@ type PODetail = {
   expected_date: string | null;
   notes: string | null;
   total_amount: number;
+  estimated_total?: number | null;
   expenses: number;
   freight_paid_by?: FreightPayer | null;
   received_date: string | null;
@@ -53,6 +55,7 @@ type POItemRow = {
   qty_ordered: number;
   qty_received: number;
   unit_cost: number;
+  estimated_unit_cost?: number | null;
 };
 
 const fmtDate = (d: string | null) =>
@@ -104,9 +107,18 @@ export default function PurchaseOrderDetailPage() {
   const [supplierName, setSupplierName] = useState<string | null>(null);
   const [personName, setPersonName] = useState<string | null>(null);
   const [items, setItems] = useState<
-    Array<POItemRow & { product_name: string; master_cost: number; master_sell: number }>
+    Array<
+      POItemRow & {
+        product_name: string;
+        master_cost: number;
+        master_sell: number;
+        estimate_basis: number;
+        estimate_source: "supplier" | "global" | "cost_price";
+      }
+    >
   >([]);
   const [acting, setActing] = useState(false);
+  const [estBusy, setEstBusy] = useState(false);
   const [firmName, setFirmName] = useState("");
   const [firmMobile, setFirmMobile] = useState("");
   const [firmAddress, setFirmAddress] = useState("");
@@ -178,7 +190,7 @@ export default function PurchaseOrderDetailPage() {
         : Promise.resolve({ data: null }),
       supabase
         .from("purchase_order_items")
-        .select("id, product_id, qty_ordered, qty_received, unit_cost")
+        .select("id, product_id, qty_ordered, qty_received, unit_cost, estimated_unit_cost")
         .eq("purchase_order_id", id),
       supabase.from("system_info").select("meta_field, meta_value"),
     ]);
@@ -191,6 +203,8 @@ export default function PurchaseOrderDetailPage() {
 
     type ProdRow = { id: number; name: string; cost_price: number; price: number };
     let prodMap = new Map<number, ProdRow>();
+    const globalLatestMap = new Map<number, number>();
+    const supplierLatestMap = new Map<number, number>();
     if (itemRows.length) {
       const pIds = [...new Set(itemRows.map((i) => i.product_id))];
       const { data: prods } = await supabase
@@ -198,6 +212,34 @@ export default function PurchaseOrderDetailPage() {
         .select("id, name, cost_price, price")
         .in("id", pIds);
       prodMap = new Map((prods || []).map((p: ProdRow) => [p.id, p]));
+
+      // Latest purchase cost per product (inventory_list se), product cost_price fallback.
+      const { data: globalRows } = await supabase
+        .from("inventory_list")
+        .select("product_id, purchase_cost, stock_date, id")
+        .in("product_id", pIds)
+        .gt("purchase_cost", 0)
+        .order("stock_date", { ascending: false })
+        .order("id", { ascending: false });
+      (globalRows || []).forEach((r: { product_id: number; purchase_cost: number }) => {
+        if (!globalLatestMap.has(r.product_id))
+          globalLatestMap.set(r.product_id, Number(r.purchase_cost) || 0);
+      });
+
+      if (header.supplier_id) {
+        const { data: supRows } = await supabase
+          .from("inventory_list")
+          .select("product_id, purchase_cost, stock_date, id")
+          .in("product_id", pIds)
+          .eq("supplier_id", header.supplier_id)
+          .gt("purchase_cost", 0)
+          .order("stock_date", { ascending: false })
+          .order("id", { ascending: false });
+        (supRows || []).forEach((r: { product_id: number; purchase_cost: number }) => {
+          if (!supplierLatestMap.has(r.product_id))
+            supplierLatestMap.set(r.product_id, Number(r.purchase_cost) || 0);
+        });
+      }
     }
 
     setPo(header);
@@ -207,11 +249,28 @@ export default function PurchaseOrderDetailPage() {
     setItems(
       itemRows.map((i) => {
         const prod = prodMap.get(i.product_id);
+        const costPrice = Number(prod?.cost_price) || 0;
+        const supplierLatest = header.supplier_id ? supplierLatestMap.get(i.product_id) : undefined;
+        const globalLatest = globalLatestMap.get(i.product_id);
+        const basis =
+          supplierLatest && supplierLatest > 0
+            ? supplierLatest
+            : globalLatest && globalLatest > 0
+              ? globalLatest
+              : costPrice;
+        const source: "supplier" | "global" | "cost_price" =
+          supplierLatest && supplierLatest > 0
+            ? "supplier"
+            : globalLatest && globalLatest > 0
+              ? "global"
+              : "cost_price";
         return {
           ...i,
           product_name: prod?.name || `#${i.product_id}`,
-          master_cost: Number(prod?.cost_price) || 0,
+          master_cost: costPrice,
           master_sell: Number(prod?.price) || 0,
+          estimate_basis: basis,
+          estimate_source: source,
         };
       })
     );
@@ -420,6 +479,43 @@ export default function PurchaseOrderDetailPage() {
   );
   const correctMissing = receivedItems.filter((i) => (correctCosts[i.id] || 0) <= 0);
 
+  const itemsCostEstimate = items.reduce(
+    (s, i) => s + (i.qty_ordered || 0) * (i.estimate_basis || 0),
+    0
+  );
+  const currentCostEstimate = itemsCostEstimate + (Number(po.expenses) || 0);
+  const saveEstimate = async (value: number) => {
+    if (!po) return;
+    setEstBusy(true);
+    try {
+      const { error: poErr } = await supabase
+        .from("purchase_orders")
+        .update({ estimated_total: value, date_updated: new Date().toISOString() })
+        .eq("id", po.id);
+      if (poErr) throw poErr;
+      // Per-item estimate bhi update karo (latest purchase cost / cost_price basis)
+      await Promise.all(
+        items.map((i) =>
+          supabase
+            .from("purchase_order_items")
+            .update({ estimated_unit_cost: i.estimate_basis || 0 })
+            .eq("id", i.id)
+        )
+      );
+      await logActivity(
+        "PO Estimate Updated",
+        "Inventory",
+        po.id,
+        `PO: ${po.po_code} | internal est. ₹${value.toFixed(2)}`
+      );
+      await fetchPO();
+    } catch (err) {
+      toast.error("Failed: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setEstBusy(false);
+    }
+  };
+
   const openCorrectPrice = () => {
     setCorrectCosts(Object.fromEntries(receivedItems.map((i) => [i.id, Number(i.unit_cost) || 0])));
     setCorrectExpenses(Number(po.expenses) || 0);
@@ -541,6 +637,29 @@ export default function PurchaseOrderDetailPage() {
                 <MessageCircle size={13} /> WhatsApp
               </button>
             )}
+            <button
+              onClick={() => {
+                const meta = {
+                  supplier_id: po.supplier_id,
+                  notes: po.notes || "",
+                  expected_date: po.expected_date || "",
+                  items: items.map((i) => ({
+                    product_id: i.product_id,
+                    product_name: i.product_name,
+                    qty: i.qty_ordered > 0 ? i.qty_ordered : 1,
+                  })),
+                };
+                try {
+                  window.sessionStorage.setItem("po_repeat_meta", JSON.stringify(meta));
+                } catch {
+                  /* ignore */
+                }
+                router.push("/inventory/purchase-orders?repeat=1");
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-bold transition-all active:scale-95"
+            >
+              <Copy size={13} /> Repeat PO
+            </button>
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${statusMeta.cls}`}
             >
@@ -803,6 +922,98 @@ export default function PurchaseOrderDetailPage() {
           </div>
         </div>
 
+        {/* ── Internal Estimate (not shared with supplier) ── */}
+        <div className="bg-panel border border-dashed border-app rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-muted-2">
+              Internal Estimate (not shared with supplier)
+            </h3>
+            <span className="text-[9px] text-amber-400 font-bold">Approximate only</span>
+          </div>
+          {po.estimated_total && po.estimated_total > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+              <div className="bg-panel-2 border border-app rounded-xl p-3">
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-2">
+                  Estimated Total
+                </p>
+                <p className="font-black text-emerald-400">
+                  ₹
+                  {Number(po.estimated_total).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                </p>
+              </div>
+              <div className="bg-panel-2 border border-app rounded-xl p-3">
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-2">
+                  Actual Total
+                </p>
+                <p className="font-black text-blue-400">
+                  {po.total_amount > 0
+                    ? `₹${po.total_amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                    : "As per invoice"}
+                </p>
+              </div>
+              <div className="bg-panel-2 border border-app rounded-xl p-3">
+                <p className="text-[9px] font-black uppercase tracking-widest text-muted-2">
+                  Variance (Actual − Est.)
+                </p>
+                <p
+                  className={`font-black ${
+                    po.total_amount > po.estimated_total ? "text-red-400" : "text-emerald-400"
+                  }`}
+                >
+                  {po.total_amount > 0
+                    ? `${po.total_amount > po.estimated_total ? "+" : ""}${(
+                        po.total_amount - po.estimated_total
+                      ).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                    : "—"}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-2">No internal estimate recorded for this PO.</p>
+          )}
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-[10px] text-muted-2">
+              Current estimate (items ₹
+              {itemsCostEstimate.toLocaleString("en-IN", {
+                maximumFractionDigits: 2,
+              })}{" "}
+              + expenses ₹
+              {(Number(po.expenses) || 0).toLocaleString("en-IN", {
+                maximumFractionDigits: 2,
+              })}
+              ): ₹{currentCostEstimate.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+            </p>
+            <button
+              type="button"
+              disabled={
+                estBusy ||
+                currentCostEstimate <= 0 ||
+                po.status === "received" ||
+                po.status === "partially_received"
+              }
+              onClick={() => saveEstimate(currentCostEstimate)}
+              className="px-3 py-1.5 bg-panel-2 hover:bg-emerald-600/20 border border-app hover:border-emerald-500/40 text-muted hover:text-emerald-400 rounded-lg text-xs font-bold transition-all disabled:opacity-50"
+              title={
+                po.status === "received" || po.status === "partially_received"
+                  ? "Estimate locked after receive"
+                  : ""
+              }
+            >
+              {estBusy
+                ? "Saving..."
+                : po.status === "received" || po.status === "partially_received"
+                  ? "Estimate locked"
+                  : po.estimated_total && po.estimated_total > 0
+                    ? "Update estimate"
+                    : "Save as estimate"}
+            </button>
+          </div>
+          <p className="text-[9px] text-muted-2">
+            Based on supplier-specific/latest purchase cost (fallback product cost price) × qty.
+            Supplier-facing print and WhatsApp are unchanged.
+          </p>
+        </div>
+
         {/* ── Notes ── */}
         {po.notes && (
           <div className="bg-panel border border-app rounded-2xl p-5">
@@ -835,6 +1046,11 @@ export default function PurchaseOrderDetailPage() {
                     <th className="text-center px-4 py-3">Ordered</th>
                     <th className="text-center px-4 py-3">Received</th>
                     <th className="text-center px-4 py-3">Outstanding</th>
+                    <th className="text-center px-4 py-3">Est. Unit</th>
+                    <th className="text-center px-4 py-3">Est. Amt</th>
+                    <th className="text-center px-4 py-3">Actual Unit</th>
+                    <th className="text-center px-4 py-3">Actual Amt</th>
+                    <th className="text-center px-4 py-3">Diff</th>
                     <th className="text-center px-4 py-3 w-32">Progress</th>
                   </tr>
                 </thead>
@@ -865,6 +1081,100 @@ export default function PurchaseOrderDetailPage() {
                         <td className="px-4 py-3 text-center text-amber-400 font-bold">
                           {itemOutstanding}
                         </td>
+                        <td
+                          className="px-4 py-3 text-center text-muted"
+                          title={(() => {
+                            if (item.estimated_unit_cost && item.estimated_unit_cost > 0)
+                              return "Saved estimate";
+                            // basis source
+                            return "Latest purchase cost / cost price";
+                          })()}
+                        >
+                          {(() => {
+                            const est =
+                              item.estimated_unit_cost && item.estimated_unit_cost > 0
+                                ? item.estimated_unit_cost
+                                : item.estimate_basis && item.estimate_basis > 0
+                                  ? item.estimate_basis
+                                  : 0;
+                            if (est <= 0) return "—";
+                            const hasSaved =
+                              item.estimated_unit_cost && item.estimated_unit_cost > 0;
+                            const sourceLabel =
+                              item.estimate_source === "supplier"
+                                ? "Supplier latest"
+                                : item.estimate_source === "global"
+                                  ? "Global latest"
+                                  : "Cost price";
+                            return (
+                              <span title={hasSaved ? "Saved estimate" : sourceLabel}>
+                                {`₹${Number(est).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
+                                {!hasSaved && (
+                                  <span className="ml-1 text-[8px] text-amber-400">*</span>
+                                )}
+                              </span>
+                            );
+                          })()}
+                        </td>
+                        <td className="px-4 py-3 text-center text-emerald-400 font-bold">
+                          {(() => {
+                            const est =
+                              item.estimated_unit_cost && item.estimated_unit_cost > 0
+                                ? item.estimated_unit_cost
+                                : item.estimate_basis && item.estimate_basis > 0
+                                  ? item.estimate_basis
+                                  : 0;
+                            const amt = (item.qty_ordered || 0) * est;
+                            return amt > 0
+                              ? `₹${amt.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                              : "—";
+                          })()}
+                        </td>
+                        <td className="px-4 py-3 text-center text-blue-400 font-bold">
+                          {item.unit_cost > 0
+                            ? `₹${Number(item.unit_cost).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-center text-blue-400 font-bold">
+                          {item.unit_cost > 0
+                            ? `₹${((item.qty_ordered || 0) * item.unit_cost).toLocaleString(
+                                "en-IN",
+                                {
+                                  maximumFractionDigits: 2,
+                                }
+                              )}`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-center font-bold">
+                          {(() => {
+                            const est =
+                              item.estimated_unit_cost && item.estimated_unit_cost > 0
+                                ? item.estimated_unit_cost
+                                : item.estimate_basis && item.estimate_basis > 0
+                                  ? item.estimate_basis
+                                  : 0;
+                            if (!(est > 0 && item.unit_cost > 0)) return "—";
+                            const diff = item.unit_cost - est;
+                            const totalDiff = (item.qty_received || 0) * diff;
+                            return (
+                              <span
+                                className={diff > 0 ? "text-red-400" : "text-emerald-400"}
+                                title={`Per unit: ${diff > 0 ? "+" : ""}${diff.toLocaleString("en-IN", { maximumFractionDigits: 2 })} · Total: ${totalDiff > 0 ? "+" : ""}${totalDiff.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
+                              >
+                                {diff > 0 ? "+" : ""}
+                                {diff.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                                {item.qty_received > 0 && (
+                                  <span className="block text-[9px] opacity-70">
+                                    {totalDiff > 0 ? "+" : ""}
+                                    {totalDiff.toLocaleString("en-IN", {
+                                      maximumFractionDigits: 0,
+                                    })}
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })()}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="w-full h-1.5 bg-panel-2 rounded-full overflow-hidden">
                             <div
@@ -880,6 +1190,38 @@ export default function PurchaseOrderDetailPage() {
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr className="bg-panel-2 border-t-2 border-app font-bold">
+                    <td className="px-4 py-3 text-app-2">Total</td>
+                    <td className="px-4 py-3 text-center text-app-2">{totalOrdered}</td>
+                    <td className="px-4 py-3 text-center text-emerald-400">{totalReceived}</td>
+                    <td className="px-4 py-3 text-center text-amber-400">{outstanding}</td>
+                    <td className="px-4 py-3 text-center text-muted">—</td>
+                    <td className="px-4 py-3 text-center text-emerald-400">
+                      ₹
+                      {items
+                        .reduce((s, i) => {
+                          const est =
+                            i.estimated_unit_cost && i.estimated_unit_cost > 0
+                              ? i.estimated_unit_cost
+                              : i.estimate_basis && i.estimate_basis > 0
+                                ? i.estimate_basis
+                                : 0;
+                          return s + (i.qty_ordered || 0) * est;
+                        }, 0)
+                        .toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-4 py-3 text-center text-blue-400">—</td>
+                    <td className="px-4 py-3 text-center text-blue-400">
+                      ₹
+                      {items
+                        .reduce((s, i) => s + (i.qty_ordered || 0) * (i.unit_cost || 0), 0)
+                        .toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-4 py-3 text-center">—</td>
+                    <td className="px-4 py-3"></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}

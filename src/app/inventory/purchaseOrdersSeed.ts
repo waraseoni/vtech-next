@@ -33,6 +33,7 @@ export type PurchaseOrdersPO = {
   expected_date: string | null;
   notes: string;
   total_amount: number;
+  estimated_total?: number | null;
   expenses?: number | null;
   freight_paid_by?: "us" | "supplier" | null;
   received_date: string | null;
@@ -82,6 +83,7 @@ export async function fetchPurchaseOrdersSeed(
     expected_date: string | null;
     notes: string;
     total_amount: number;
+    estimated_total?: number | null;
     expenses?: number | null;
     freight_paid_by?: "us" | "supplier" | null;
     received_date: string | null;

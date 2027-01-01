@@ -51,6 +51,7 @@ interface PO {
   expected_date: string | null;
   notes: string;
   total_amount: number;
+  estimated_total?: number | null;
   expenses?: number | null;
   freight_paid_by?: "us" | "supplier" | null;
   received_date: string | null;
@@ -122,6 +123,46 @@ export default function PurchaseOrdersPage() {
   const [editTarget, setEditTarget] = useState<PO | null>(null);
   const [initialDraft, setInitialDraft] = useState<DraftItem[] | null>(null);
   const [initialSupplierId, setInitialSupplierId] = useState("");
+  const [initialNotes, setInitialNotes] = useState("");
+  const [initialExpectedDate, setInitialExpectedDate] = useState("");
+  const [recalcBusy, setRecalcBusy] = useState(false);
+
+  // Repeat PO handling: ?repeat=1 + sessionStorage po_repeat_meta
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("repeat") !== "1") return;
+    try {
+      const raw = window.sessionStorage.getItem("po_repeat_meta");
+      window.sessionStorage.removeItem("po_repeat_meta");
+      if (!raw) return;
+      const meta = JSON.parse(raw) as {
+        supplier_id?: number | null;
+        notes?: string;
+        expected_date?: string;
+        items?: Array<{ product_id: number; product_name: string; qty: number }>;
+      };
+      if (meta.items?.length) {
+        setInitialDraft(
+          meta.items.map((i) => ({
+            product_id: i.product_id,
+            product_name: i.product_name || "",
+            qty: i.qty > 0 ? i.qty : 1,
+          }))
+        );
+      }
+      setInitialSupplierId(meta.supplier_id ? String(meta.supplier_id) : "");
+      setInitialNotes(meta.notes || "");
+      setInitialExpectedDate(meta.expected_date || "");
+      setModalOpen(true);
+      // Clean URL
+      const url = new URL(window.location.href);
+      url.searchParams.delete("repeat");
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      /* ignore */
+    }
+  }, []);
   // WhatsApp modal state
   const [waModalOpen, setWaModalOpen] = useState(false);
   const [waMessage, setWaMessage] = useState("");
@@ -158,6 +199,7 @@ export default function PurchaseOrdersPage() {
         expected_date: string | null;
         notes: string;
         total_amount: number;
+        estimated_total?: number | null;
         expenses?: number | null;
         freight_paid_by?: "us" | "supplier" | null;
         received_date: string | null;
@@ -268,6 +310,133 @@ export default function PurchaseOrdersPage() {
   const firmMobile = data?.firmMobile ?? "";
   const firmAddress = data?.firmAddress ?? "";
   const ownerName = data?.ownerName ?? "";
+
+  const recalcAllEstimates = useCallback(async () => {
+    setRecalcBusy(true);
+    try {
+      const { data: poRows } = await supabase
+        .from("purchase_orders")
+        .select("id, supplier_id, estimated_total, expenses");
+      if (!poRows?.length) return;
+      const poIds = poRows.map((p: { id: number }) => p.id);
+      const { data: itemRows } = await supabase
+        .from("purchase_order_items")
+        .select("purchase_order_id, product_id, qty_ordered")
+        .in("purchase_order_id", poIds);
+      const prodIds = [
+        ...new Set((itemRows || []).map((i: { product_id: number }) => i.product_id)),
+      ];
+      const { data: prods } = prodIds.length
+        ? await supabase.from("product_list").select("id, cost_price").in("id", prodIds)
+        : { data: [] };
+      const prodCost = new Map(
+        (prods || []).map((p: { id: number; cost_price: number }) => [
+          p.id,
+          Number(p.cost_price) || 0,
+        ])
+      );
+      // Latest purchase cost (global)
+      const { data: invRows } = await supabase
+        .from("inventory_list")
+        .select("product_id, purchase_cost, stock_date, id, supplier_id")
+        .gt("purchase_cost", 0)
+        .order("stock_date", { ascending: false })
+        .order("id", { ascending: false });
+      const globalLatest = new Map<number, number>();
+      (invRows || []).forEach(
+        (r: { product_id: number; purchase_cost: number; supplier_id: number | null }) => {
+          if (!globalLatest.has(r.product_id))
+            globalLatest.set(r.product_id, Number(r.purchase_cost) || 0);
+        }
+      );
+      // supplier-specific: group by supplier
+      const bySupplier = new Map<number, Map<number, number>>();
+      (invRows || []).forEach(
+        (r: { product_id: number; purchase_cost: number; supplier_id: number | null }) => {
+          if (!r.supplier_id) return;
+          if (!bySupplier.has(r.supplier_id)) bySupplier.set(r.supplier_id, new Map());
+          const m = bySupplier.get(r.supplier_id)!;
+          if (!m.has(r.product_id)) m.set(r.product_id, Number(r.purchase_cost) || 0);
+        }
+      );
+
+      const itemsByPo = new Map<number, Array<{ product_id: number; qty_ordered: number }>>();
+      (itemRows || []).forEach(
+        (i: { purchase_order_id: number; product_id: number; qty_ordered: number }) => {
+          const list = itemsByPo.get(i.purchase_order_id) || [];
+          list.push({ product_id: i.product_id, qty_ordered: i.qty_ordered });
+          itemsByPo.set(i.purchase_order_id, list);
+        }
+      );
+
+      let updated = 0;
+      for (const po of poRows as Array<{
+        id: number;
+        supplier_id: number | null;
+        estimated_total: number | null;
+        expenses: number | null;
+      }>) {
+        // Only recalc POs without an estimate
+        if (po.estimated_total && po.estimated_total > 0) continue;
+        const its = itemsByPo.get(po.id) || [];
+        if (its.length === 0) continue;
+        const supMap = po.supplier_id ? bySupplier.get(po.supplier_id) : undefined;
+        let itemsEst = 0;
+        for (const it of its) {
+          const supplierLatest = supMap?.get(it.product_id);
+          const global = globalLatest.get(it.product_id);
+          const basis =
+            supplierLatest && supplierLatest > 0
+              ? supplierLatest
+              : global && global > 0
+                ? global
+                : prodCost.get(it.product_id) || 0;
+          itemsEst += (it.qty_ordered || 0) * basis;
+        }
+        const total = itemsEst + (Number(po.expenses) || 0);
+        if (total <= 0) continue;
+        // Update PO estimated_total
+        await supabase
+          .from("purchase_orders")
+          .update({ estimated_total: total, date_updated: new Date().toISOString() })
+          .eq("id", po.id);
+        // Update per-item estimated_unit_cost
+        const poItems = await supabase
+          .from("purchase_order_items")
+          .select("id, product_id")
+          .eq("purchase_order_id", po.id);
+        await Promise.all(
+          (poItems.data || []).map((i: { id: number; product_id: number }) => {
+            const supplierLatest = supMap?.get(i.product_id);
+            const global = globalLatest.get(i.product_id);
+            const basis =
+              supplierLatest && supplierLatest > 0
+                ? supplierLatest
+                : global && global > 0
+                  ? global
+                  : prodCost.get(i.product_id) || 0;
+            return supabase
+              .from("purchase_order_items")
+              .update({ estimated_unit_cost: basis })
+              .eq("id", i.id);
+          })
+        );
+        updated++;
+      }
+      await logActivity(
+        "PO Estimates Recalculated",
+        "Inventory",
+        0,
+        `Recalculated ${updated} PO(s) without estimate`
+      );
+      refetchPos();
+      toast.success(`Recalculated estimates for ${updated} PO(s)`);
+    } catch (err) {
+      toast.error("Failed: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setRecalcBusy(false);
+    }
+  }, [refetchPos]);
 
   useEffect(() => {
     try {
@@ -546,6 +715,19 @@ export default function PurchaseOrdersPage() {
               >
                 <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
                 {refreshing ? "Refreshing..." : "Refresh"}
+              </button>
+              <button
+                onClick={recalcAllEstimates}
+                disabled={recalcBusy}
+                className="flex items-center gap-1.5 px-3 py-2 bg-panel hover:bg-panel-2 border border-app text-muted hover:text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50"
+                title="Recalculate internal estimates for POs without one"
+              >
+                {recalcBusy ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={13} />
+                )}
+                {recalcBusy ? "Recalculating..." : "Recalc Estimates"}
               </button>
               <button
                 onClick={() => setModalOpen(true)}
@@ -845,6 +1027,28 @@ export default function PurchaseOrdersPage() {
                         <span className="text-app font-bold">Notes:</span> {po.notes}
                       </p>
                     )}
+                    {po.estimated_total && po.estimated_total > 0 && (
+                      <p className="text-[10px] text-muted-2 mt-2 border-t border-app pt-2">
+                        <span className="text-app font-bold">Internal est:</span> ₹
+                        {Number(po.estimated_total).toLocaleString("en-IN", {
+                          maximumFractionDigits: 2,
+                        })}
+                        {po.total_amount > 0 && (
+                          <>
+                            {" "}
+                            · Actual: ₹
+                            {Number(po.total_amount).toLocaleString("en-IN", {
+                              maximumFractionDigits: 2,
+                            })}{" "}
+                            ({po.total_amount > po.estimated_total ? "+" : ""}
+                            {(po.total_amount - po.estimated_total).toLocaleString("en-IN", {
+                              maximumFractionDigits: 2,
+                            })}
+                            )
+                          </>
+                        )}
+                      </p>
+                    )}
                   </div>
                 </div>
               );
@@ -859,17 +1063,23 @@ export default function PurchaseOrdersPage() {
           editing={editTarget}
           initialDraft={initialDraft}
           initialSupplierId={initialSupplierId}
+          initialNotes={initialNotes}
+          initialExpectedDate={initialExpectedDate}
           onClose={() => {
             setModalOpen(false);
             setEditTarget(null);
             setInitialDraft(null);
             setInitialSupplierId("");
+            setInitialNotes("");
+            setInitialExpectedDate("");
           }}
           onSaved={() => {
             setModalOpen(false);
             setEditTarget(null);
             setInitialDraft(null);
             setInitialSupplierId("");
+            setInitialNotes("");
+            setInitialExpectedDate("");
             refetchPos();
           }}
         />
@@ -910,12 +1120,16 @@ function CreatePOModal({
   onSaved,
   initialDraft,
   initialSupplierId,
+  initialNotes,
+  initialExpectedDate,
   editing,
 }: {
   onClose: () => void;
   onSaved: () => void;
   initialDraft?: DraftItem[] | null;
   initialSupplierId?: string;
+  initialNotes?: string;
+  initialExpectedDate?: string;
   editing?: PO | null;
 }) {
   const [supplierId, setSupplierId] = useState<string>(
@@ -936,13 +1150,18 @@ function CreatePOModal({
           }))
         : [{ product_id: 0, product_name: "", qty: 1 }]
   );
-  const [expectedDate, setExpectedDate] = useState(editing?.expected_date || "");
-  const [notes, setNotes] = useState(editing?.notes || "");
+  const [expectedDate, setExpectedDate] = useState(
+    editing?.expected_date || initialExpectedDate || ""
+  );
+  const [notes, setNotes] = useState(editing?.notes || initialNotes || "");
   const [contactPerson, setContactPerson] = useState(
     editing?.contact_person_id != null ? String(editing.contact_person_id) : ""
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showEstimate, setShowEstimate] = useState(false);
+  const [estimateExpenses, setEstimateExpenses] = useState(0);
+  const [historyProductId, setHistoryProductId] = useState<number | null>(null);
 
   // P1 bridge: "required parts → PO" conversion se partIds + source job aate hain.
   // CreatePOModal mount hone par ek baar utha kar clear kar lete hain.
@@ -968,12 +1187,98 @@ function CreatePOModal({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("product_list")
-        .select("id, name")
+        .select("id, name, cost_price, price, alert_quantity")
         .eq("delete_flag", 0)
         .eq("status", 1)
         .order("name");
       if (error) throw error;
-      return (data || []).map((p) => ({ id: p.id, name: p.name }));
+      return (data || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        cost_price: Number(p.cost_price) || 0,
+        price: Number(p.price) || 0,
+        alert_quantity: Number(p.alert_quantity) || 0,
+      }));
+    },
+    staleTime: 30_000,
+  });
+
+  // Latest purchase cost per product (inventory_list se). Estimate ke liye
+  // last purchase cost use karo; agar history nahi to product cost_price fallback.
+  const { data: lastPurchaseCostRows = [] } = useQuery({
+    queryKey: ["po-last-purchase-costs"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("inventory_list")
+        .select("id, product_id, purchase_cost, stock_date")
+        .gt("purchase_cost", 0)
+        .order("stock_date", { ascending: false })
+        .order("id", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 30_000,
+  });
+
+  // Supplier-specific latest purchase cost (jab supplier selected ho)
+  const { data: supplierPurchaseCostRows = [] } = useQuery({
+    queryKey: ["po-supplier-purchase-costs", supplierId],
+    enabled: !!supplierId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("inventory_list")
+        .select("id, product_id, purchase_cost, stock_date, supplier_id")
+        .eq("supplier_id", Number(supplierId))
+        .gt("purchase_cost", 0)
+        .order("stock_date", { ascending: false })
+        .order("id", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 30_000,
+  });
+
+  // Price history for selected product (modal)
+  const { data: priceHistoryRows = [] } = useQuery({
+    queryKey: ["po-price-history", historyProductId],
+    enabled: !!historyProductId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("inventory_list")
+        .select("id, stock_date, purchase_cost, supplier_id, quantity")
+        .eq("product_id", historyProductId as number)
+        .gt("purchase_cost", 0)
+        .order("stock_date", { ascending: false })
+        .limit(8);
+      if (error) throw error;
+      const supIds = [
+        ...new Set(
+          (data || []).map((r: { supplier_id: number | null }) => r.supplier_id).filter(Boolean)
+        ),
+      ];
+      const { data: sups } = supIds.length
+        ? await supabase.from("suppliers").select("id, name").in("id", supIds)
+        : { data: [] as Array<{ id: number; name: string }> };
+      const supMap = new Map((sups || []).map((s) => [s.id, s.name]));
+      return (data || []).map((r: { supplier_id: number | null }) => ({
+        ...r,
+        supplier_name: r.supplier_id ? supMap.get(r.supplier_id) || "—" : "—",
+      }));
+    },
+    staleTime: 30_000,
+  });
+
+  // Available stock per product (quick reorder suggestion ke liye)
+  const { data: stockRows = [] } = useQuery({
+    queryKey: ["po-stock-suggestions"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("inventory_list").select("product_id, quantity");
+      if (error) throw error;
+      const map = new Map<number, number>();
+      (data || []).forEach((r: { product_id: number; quantity: number }) => {
+        map.set(r.product_id, (map.get(r.product_id) || 0) + (Number(r.quantity) || 0));
+      });
+      return [...map.entries()].map(([product_id, available]) => ({ product_id, available }));
     },
     staleTime: 30_000,
   });
@@ -1008,6 +1313,86 @@ function CreatePOModal({
 
   const total = 0; // Price TBD — entered during receive
 
+  const latestPurchaseCostByProduct = useMemo(() => {
+    const map = new Map<number, number>();
+    (lastPurchaseCostRows as Array<{ product_id: number; purchase_cost: number }>).forEach((r) => {
+      if (!map.has(r.product_id)) map.set(r.product_id, Number(r.purchase_cost) || 0);
+    });
+    return map;
+  }, [lastPurchaseCostRows]);
+
+  const supplierLatestPurchaseCostByProduct = useMemo(() => {
+    const map = new Map<number, number>();
+    (supplierPurchaseCostRows as Array<{ product_id: number; purchase_cost: number }>).forEach(
+      (r) => {
+        if (!map.has(r.product_id)) map.set(r.product_id, Number(r.purchase_cost) || 0);
+      }
+    );
+    return map;
+  }, [supplierPurchaseCostRows]);
+
+  const costByProduct = useMemo(() => {
+    const map = new Map<number, number>();
+    (products as Array<{ id: number; cost_price?: number }>).forEach((p) => {
+      const supplierLatest = supplierId ? supplierLatestPurchaseCostByProduct.get(p.id) : undefined;
+      const globalLatest = latestPurchaseCostByProduct.get(p.id);
+      const basis =
+        supplierLatest && supplierLatest > 0
+          ? supplierLatest
+          : globalLatest && globalLatest > 0
+            ? globalLatest
+            : Number(p.cost_price) || 0;
+      map.set(p.id, basis);
+    });
+    return map;
+  }, [products, supplierId, supplierLatestPurchaseCostByProduct, latestPurchaseCostByProduct]);
+  const priceByProduct = useMemo(
+    () =>
+      new Map(
+        (products as Array<{ id: number; price?: number }>).map((p) => [p.id, Number(p.price) || 0])
+      ),
+    [products]
+  );
+  const estimateLines = lines
+    .map((l, idx) => ({ l, idx }))
+    .filter(({ l }) => l.product_id > 0 && l.qty > 0)
+    .map(({ l, idx }) => {
+      const unitCost = costByProduct.get(l.product_id) || 0;
+      const sellPrice = priceByProduct.get(l.product_id) || 0;
+      return {
+        ...l,
+        lineIndex: idx,
+        unitCost,
+        sellPrice,
+        amount: unitCost * l.qty,
+        sellAmount: sellPrice * l.qty,
+      };
+    });
+  const estimateItemsTotal = estimateLines.reduce((s, l) => s + l.amount, 0);
+  const estimateTotal = estimateItemsTotal + (Number(estimateExpenses) || 0);
+  const estimateSellTotal = estimateLines.reduce((s, l) => s + l.sellAmount, 0);
+  const estimateMargin = estimateSellTotal - estimateTotal;
+
+  const availableByProduct = useMemo(
+    () =>
+      new Map(
+        (stockRows as Array<{ product_id: number; available: number }>).map((r) => [
+          r.product_id,
+          r.available,
+        ])
+      ),
+    [stockRows]
+  );
+  const suggestedQtyByProduct = useMemo(() => {
+    const map = new Map<number, number>();
+    (products as Array<{ id: number; alert_quantity?: number }>).forEach((p) => {
+      const available = availableByProduct.get(p.id) || 0;
+      const alert = Number(p.alert_quantity) || 0;
+      map.set(p.id, alert > 0 ? Math.max(0, alert - available) : 0);
+    });
+    return map;
+  }, [products, availableByProduct]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -1025,6 +1410,7 @@ function CreatePOModal({
         expected_date: expectedDate || null,
         notes: notes.trim(),
         total_amount: total,
+        estimated_total: estimateTotal,
       };
 
       if (editing) {
@@ -1047,6 +1433,7 @@ function CreatePOModal({
             qty_ordered: l.qty,
             qty_received: 0,
             unit_cost: 0,
+            estimated_unit_cost: costByProduct.get(l.product_id) || 0,
           }))
         );
         if (itErr) throw itErr;
@@ -1055,7 +1442,7 @@ function CreatePOModal({
           "PO Updated",
           "Inventory",
           editing.id,
-          `PO: ${editing.po_code} | ${valid.length} item(s)`
+          `PO: ${editing.po_code} | ${valid.length} item(s) | internal est. ₹${estimateTotal.toFixed(2)}`
         );
         onSaved();
         return;
@@ -1082,6 +1469,7 @@ function CreatePOModal({
           qty_ordered: l.qty,
           qty_received: 0,
           unit_cost: 0,
+          estimated_unit_cost: costByProduct.get(l.product_id) || 0,
         }))
       );
       if (itErr) throw itErr;
@@ -1100,7 +1488,7 @@ function CreatePOModal({
         "PO Created",
         "Inventory",
         po.id,
-        `PO: ${poCode} | ${valid.length} item(s)`
+        `PO: ${poCode} | ${valid.length} item(s) | internal est. ₹${estimateTotal.toFixed(2)}`
       );
       onSaved();
     } catch (err) {
@@ -1280,6 +1668,233 @@ function CreatePOModal({
               >
                 + Add another product
               </button>
+            </div>
+
+            {/* Internal cost estimate (not shared with supplier) */}
+            <div className="rounded-xl border border-dashed border-app bg-panel-2/60 p-4 space-y-3">
+              <label className="flex items-center gap-2 text-xs font-bold text-muted cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showEstimate}
+                  onChange={(e) => setShowEstimate(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                Show internal cost estimate (not shared with supplier)
+              </label>
+              {showEstimate && (
+                <div className="space-y-3">
+                  <p className="text-[10px] text-amber-400 font-bold">
+                    Approximate only. Based on supplier-specific/latest purchase cost (fallback
+                    product cost price). Supplier will not see this.
+                  </p>
+                  {estimateLines.length === 0 ? (
+                    <p className="text-[11px] text-muted-2">Add products to see estimate.</p>
+                  ) : (
+                    <>
+                      {estimateLines.some((l) => l.unitCost <= 0) && (
+                        <p className="text-[10px] text-red-400 font-bold">
+                          Missing cost for:{" "}
+                          {estimateLines
+                            .filter((l) => l.unitCost <= 0)
+                            .map((l) => l.product_name || `#${l.product_id}`)
+                            .join(", ")}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[9px] font-extrabold uppercase tracking-widest text-muted-2 mb-1">
+                            Internal expenses (freight/handling)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={estimateExpenses || ""}
+                            onChange={(e) =>
+                              setEstimateExpenses(Math.max(0, Number(e.target.value) || 0))
+                            }
+                            placeholder="0"
+                            className="w-full px-3 py-2 bg-panel border border-app text-app-2 rounded-lg outline-none focus:border-emerald-500/60 text-sm"
+                          />
+                        </div>
+                        <div className="flex items-end justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rows = [
+                                ["Product", "Last Cost", "Qty", "Amount"],
+                                ...estimateLines.map((l) => [
+                                  l.product_name || `#${l.product_id}`,
+                                  String(l.unitCost),
+                                  String(l.qty),
+                                  String(l.amount),
+                                ]),
+                                ["Expenses", "", "", String(estimateExpenses)],
+                                ["Estimated Total", "", "", String(estimateTotal)],
+                              ];
+                              const csv = rows
+                                .map((r) =>
+                                  r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")
+                                )
+                                .join("\n");
+                              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = `po-estimate-${Date.now()}.csv`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="px-3 py-2 bg-panel border border-app text-muted hover:text-app-2 rounded-lg text-xs font-bold"
+                          >
+                            Export CSV
+                          </button>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="text-muted-2 border-b border-app">
+                              <th className="text-left py-1.5 font-bold">Product</th>
+                              <th className="text-right py-1.5 font-bold">Last Cost</th>
+                              <th className="text-right py-1.5 font-bold">Qty</th>
+                              <th className="text-right py-1.5 font-bold">Amount</th>
+                              <th className="text-right py-1.5 font-bold">Suggested</th>
+                              <th className="text-right py-1.5 font-bold">History</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {estimateLines.map((l, idx) => (
+                              <tr key={idx} className="border-b border-app/60">
+                                <td className="py-1.5 text-app-2 truncate max-w-[180px]">
+                                  {l.product_name || `#${l.product_id}`}
+                                </td>
+                                <td className="py-1.5 text-right text-muted">
+                                  {l.unitCost > 0 ? `₹${l.unitCost.toLocaleString("en-IN")}` : "—"}
+                                </td>
+                                <td className="py-1.5 text-right text-app-2">{l.qty}</td>
+                                <td className="py-1.5 text-right font-bold text-emerald-400">
+                                  {l.unitCost > 0
+                                    ? `₹${l.amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
+                                    : "—"}
+                                </td>
+                                <td className="py-1.5 text-right">
+                                  {(() => {
+                                    const suggested = suggestedQtyByProduct.get(l.product_id) || 0;
+                                    if (suggested <= 0)
+                                      return <span className="text-muted-2">—</span>;
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setLine(l.lineIndex, { qty: suggested })}
+                                        className="text-[10px] text-amber-400 hover:text-amber-300 font-bold"
+                                        title="Apply suggested qty"
+                                      >
+                                        {suggested} use
+                                      </button>
+                                    );
+                                  })()}
+                                </td>
+                                <td className="py-1.5 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => setHistoryProductId(l.product_id)}
+                                    className="text-[10px] text-blue-400 hover:text-blue-300 font-bold"
+                                  >
+                                    View
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                        <div className="bg-panel border border-app rounded-lg p-2">
+                          <div className="text-muted-2 font-bold uppercase tracking-widest text-[9px]">
+                            Est. Cost
+                          </div>
+                          <div className="font-black text-emerald-400">
+                            ₹{estimateTotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                          </div>
+                        </div>
+                        <div className="bg-panel border border-app rounded-lg p-2">
+                          <div className="text-muted-2 font-bold uppercase tracking-widest text-[9px]">
+                            Est. Sell Value
+                          </div>
+                          <div className="font-black text-blue-400">
+                            ₹
+                            {estimateSellTotal.toLocaleString("en-IN", {
+                              maximumFractionDigits: 2,
+                            })}
+                          </div>
+                        </div>
+                        <div className="bg-panel border border-app rounded-lg p-2">
+                          <div className="text-muted-2 font-bold uppercase tracking-widest text-[9px]">
+                            Est. Margin
+                          </div>
+                          <div
+                            className={`font-black ${estimateMargin >= 0 ? "text-emerald-400" : "text-red-400"}`}
+                          >
+                            ₹{estimateMargin.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {historyProductId && (
+                    <div className="rounded-lg border border-app bg-panel p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-app-2">Price history</span>
+                        <button
+                          type="button"
+                          onClick={() => setHistoryProductId(null)}
+                          className="text-[10px] text-muted hover:text-app-2"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      {(
+                        priceHistoryRows as Array<{
+                          id: number;
+                          stock_date: string;
+                          purchase_cost: number;
+                          supplier_id: number | null;
+                          quantity: number;
+                          supplier_name: string;
+                        }>
+                      ).length === 0 ? (
+                        <p className="text-[10px] text-muted-2">No purchase history.</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {(
+                            priceHistoryRows as Array<{
+                              id: number;
+                              stock_date: string;
+                              purchase_cost: number;
+                              supplier_id: number | null;
+                              quantity: number;
+                              supplier_name: string;
+                            }>
+                          ).map((r) => (
+                            <div
+                              key={r.id}
+                              className="flex items-center justify-between text-[10px] text-muted-2"
+                            >
+                              <span>
+                                {r.stock_date} · {r.supplier_name} · qty {r.quantity}
+                              </span>
+                              <span className="font-bold text-app-2">
+                                ₹{Number(r.purchase_cost).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Notes */}

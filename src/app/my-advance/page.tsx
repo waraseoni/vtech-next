@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   HandCoins,
   Loader2,
@@ -19,6 +19,8 @@ import { monthSequence } from "@/lib/staff-ledger";
 import { openWhatsApp } from "@/lib/whatsapp";
 import { staffAdvanceMessage } from "@/lib/staff-whatsapp";
 import { useRole } from "@/lib/useRole";
+import { supabase } from "@/lib/supabase";
+import SearchableSelect from "@/components/SearchableSelect";
 import MonthNav, { currentMonthKey, isValidMonthKey } from "@/components/MonthNav";
 
 type Summary = {
@@ -104,6 +106,7 @@ const fmtDate = (iso: string | null | undefined) =>
 
 function MyAdvanceContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const adminMid = searchParams.get("mechanic_id");
   const { role } = useRole();
   const isAdmin = role === "admin" || role === "developer";
@@ -111,6 +114,7 @@ function MyAdvanceContent() {
   const [month, setMonth] = useState(isValidMonthKey(urlMonth) ? urlMonth : currentMonthKey());
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mechanics, setMechanics] = useState<{ id: number; name: string }[]>([]);
   const [error, setError] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -138,6 +142,38 @@ function MyAdvanceContent() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    (async () => {
+      const { data: rows } = await supabase
+        .from("mechanic_list")
+        .select("id, firstname, middlename, lastname")
+        .eq("status", 1)
+        .eq("delete_flag", 0);
+      if (cancelled) return;
+      setMechanics(
+        (rows || []).map(
+          (m: { id: number; firstname: string; middlename: string | null; lastname: string }) => ({
+            id: m.id,
+            name: [m.firstname, m.middlename, m.lastname].filter(Boolean).join(" "),
+          })
+        )
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
+  const changeStaff = (id: string | null) => {
+    const p = new URLSearchParams(window.location.search);
+    if (id) p.set("mechanic_id", id);
+    else p.delete("mechanic_id");
+    if (month) p.set("month", month);
+    router.push(`${window.location.pathname}?${p.toString()}`);
+  };
 
   const changeMonth = (m: string) => {
     setMonth(m);
@@ -251,6 +287,15 @@ function MyAdvanceContent() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {isAdmin && mechanics.length > 0 && (
+            <SearchableSelect
+              value={adminMid ? Number(adminMid) : null}
+              options={mechanics.map((m) => ({ id: m.id, label: m.name }))}
+              onSelect={(v) => changeStaff(v)}
+              placeholder="Select Staff"
+              clearLabel="My account"
+            />
+          )}
           {isAdmin && <MonthNav month={month} onChange={changeMonth} />}
           <button
             onClick={load}
@@ -263,6 +308,30 @@ function MyAdvanceContent() {
             className="flex items-center gap-2 px-4 py-2 bg-panel border border-app rounded-xl text-xs font-bold text-muted hover:text-white hover:border-blue-500/40"
           >
             <Printer size={13} /> Print
+          </button>
+          <button
+            onClick={() => {
+              const p = new URLSearchParams();
+              if (adminMid) p.set("mechanic_id", adminMid);
+              p.set("month", month);
+              window.open(`/api/print-staff-loan?${p.toString()}`, "_blank");
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-panel border border-app rounded-xl text-xs font-bold text-muted hover:text-white hover:border-blue-500/40"
+            title="Staff loan statement print karo"
+          >
+            <Printer size={13} /> Loan Statement
+          </button>
+          <button
+            onClick={() => {
+              const p = new URLSearchParams();
+              if (adminMid) p.set("mechanic_id", adminMid);
+              p.set("month", month);
+              window.open(`/api/print-staff-salary-slip?${p.toString()}`, "_blank");
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-panel border border-app rounded-xl text-xs font-bold text-muted hover:text-white hover:border-blue-500/40"
+            title="Is mahine ka salary slip print karo"
+          >
+            <Printer size={13} /> Salary Slip
           </button>
         </div>
       </div>

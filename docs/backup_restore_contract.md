@@ -442,6 +442,7 @@ Last synced: 4 Dec 2026 · Source: `supabase/migrations/*.sql`
 - `purchase_order_items.qty_ordered`
 - `purchase_order_items.qty_received`
 - `purchase_order_items.unit_cost`
+- `purchase_order_items.estimated_unit_cost`
 - `purchase_orders.contact_person_id`
 - `purchase_orders.date_created`
 - `purchase_orders.date_updated`
@@ -455,6 +456,7 @@ Last synced: 4 Dec 2026 · Source: `supabase/migrations/*.sql`
 - `purchase_orders.status`
 - `purchase_orders.supplier_id`
 - `purchase_orders.total_amount`
+- `purchase_orders.estimated_total`
 - `purchase_orders.transaction_id`
 - `push_subscriptions.auth`
 - `push_subscriptions.date_created`

@@ -620,6 +620,7 @@ CREATE TABLE IF NOT EXISTS public.purchase_order_items (
     qty_ordered integer DEFAULT 0 NOT NULL,
     qty_received integer DEFAULT 0 NOT NULL,
     unit_cost numeric(12,2) DEFAULT 0 NOT NULL,
+    estimated_unit_cost numeric(12,2) DEFAULT 0 NOT NULL,
     date_created timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -633,6 +634,7 @@ CREATE TABLE IF NOT EXISTS public.purchase_orders (
     expected_date date,
     notes text DEFAULT ''::text,
     total_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    estimated_total numeric(15,2) DEFAULT 0 NOT NULL,
     received_date date,
     date_created timestamp with time zone DEFAULT now() NOT NULL,
     date_updated timestamp with time zone DEFAULT now() NOT NULL,
@@ -1130,6 +1132,7 @@ do $$ begin
   alter table public.purchase_order_items add column if not exists qty_ordered integer DEFAULT 0 NOT NULL;
   alter table public.purchase_order_items add column if not exists qty_received integer DEFAULT 0 NOT NULL;
   alter table public.purchase_order_items add column if not exists unit_cost numeric(12,2) DEFAULT 0 NOT NULL;
+  alter table public.purchase_order_items add column if not exists estimated_unit_cost numeric(12,2) DEFAULT 0 NOT NULL;
   alter table public.purchase_order_items add column if not exists date_created timestamp with time zone DEFAULT now() NOT NULL;
 exception when duplicate_column then null; end $$;
 
@@ -1149,6 +1152,8 @@ do $$ begin
   alter table public.purchase_orders add column if not exists expenses numeric(12,2) default 0;
   -- Supplier khata: freight kisne pay kiya ('us' | 'supplier') — 20261204
   alter table public.purchase_orders add column if not exists freight_paid_by text default 'us' not null;
+  -- Internal-only approximate PO estimate — 20270101
+  alter table public.purchase_orders add column if not exists estimated_total numeric(15,2) not null default 0;
 exception when duplicate_column then null; end $$;
 
 do $$ begin
